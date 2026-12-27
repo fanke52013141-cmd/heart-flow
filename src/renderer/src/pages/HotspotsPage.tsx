@@ -1,3 +1,4 @@
+import { TopHubCatalog } from '../components/TopHubPanels'
 import { NumberInput } from '../components/NumberInput'
 import { PageHeader } from '../components/PageHeader'
 import { SourcePlatformIcon } from '../components/SourcePlatformIcon'
@@ -14,6 +15,7 @@ import {
   GripVertical,
   Layers,
   LoaderCircle,
+  ListPlus,
   MessagesSquare,
   MoreHorizontal,
   RefreshCw,
@@ -97,6 +99,7 @@ export function HotspotsPage({
   const [sources, setSources] = useState<HotSource[]>([])
   const [hiddenSourceIds, setHiddenSourceIds] = useState<Set<string>>(new Set())
   const [sourceManagerOpen, setSourceManagerOpen] = useState(false)
+  const [topHubOpen, setTopHubOpen] = useState(false)
   const [sourceManagerOrder, setSourceManagerOrder] = useState<HotSource[]>([])
   const [sourceManagerHidden, setSourceManagerHidden] = useState<Set<string>>(new Set())
   const [draggedSourceId, setDraggedSourceId] = useState<string>()
@@ -299,7 +302,7 @@ export function HotspotsPage({
   const refreshAll = useCallback(async (sourceList: HotSource[]): Promise<void> => {
     if (!sourceList.length) return
     setRefreshingAll(true)
-    const ids = sourceList.map((source) => source.id)
+    const ids = sourceList.filter(source => !source.manualRefresh && !source.id.startsWith('tophub-')).map(source => source.id)
     let cursor = 0
     const worker = async (): Promise<void> => {
       while (cursor < ids.length) {
@@ -325,22 +328,27 @@ export function HotspotsPage({
         const savedFavorites = await window.moliu.hotspots.listFavorites(true)
         if (disposed) return
         setFavorites(savedFavorites)
+        const topHub = await window.moliu.topHub.state()
         const [bootstrap, weiboStatus] = await Promise.all([
-          window.moliu.hotspots.bootstrap(),
+          window.moliu.hotspots.bootstrap().catch(reason => {
+            if (!topHub.sources.length) throw reason
+            return null
+          }),
           window.moliu.hotspots.getWeiboStatus()
         ])
         if (disposed) return
         setWeiboConfigured(weiboStatus.configured)
         setWeiboUpdatedAt(weiboStatus.updatedAt)
-        const orderedSources = applySourcePreferences(bootstrap.sources, bootstrap.preferences)
+        const preferences = bootstrap?.preferences ?? topHub.preferences
+        const sourceList = [...(bootstrap?.sources ?? []), ...topHub.sources]
+        const hidden = new Set(preferences.filter(preference => preference.hidden).map(preference => preference.sourceId))
+        for (const source of topHub.sources) if (!preferences.some(preference => preference.sourceId === source.id)) hidden.add(source.id)
+        const orderedSources = applySourcePreferences(sourceList, preferences)
+        setResults(current => ({ ...current, ...Object.fromEntries(topHub.snapshots.map(snapshot => [snapshot.source.id, snapshot])) }))
         setSources(orderedSources)
-        setHiddenSourceIds(new Set(
-          bootstrap.preferences
-            .filter((preference) => preference.hidden)
-            .map((preference) => preference.sourceId)
-        ))
+        setHiddenSourceIds(hidden)
         setBootError(undefined)
-        const initiallyVisible = orderedSources.filter((source) => !bootstrap.preferences.find((preference) => preference.sourceId === source.id)?.hidden)
+        const initiallyVisible = orderedSources.filter(source => !hidden.has(source.id))
         await refreshAll(initiallyVisible)
       } catch (error) {
         if (!disposed) setBootError(errorMessage(error))
@@ -350,6 +358,22 @@ export function HotspotsPage({
       disposed = true
     }
   }, [refreshAll])
+
+  const paidInFlight = useRef(new Set<string>())
+  async function refreshTopHub(id: string) {
+    if (paidInFlight.current.has(id)) return
+    paidInFlight.current.add(id)
+    setLoadingIds(current => new Set([...current, id]))
+    try {
+      const result = await window.moliu.topHub.refreshOne(id)
+      setResults(current => ({ ...current, [id]: result }))
+    } catch (error) {
+      showToast({ type: 'error', message: errorMessage(error) })
+    } finally {
+      paidInFlight.current.delete(id)
+      setLoadingIds(current => new Set([...current].filter(source => source !== id)))
+    }
+  }
 
   async function openSource(url: string): Promise<void> {
     if (!url) return
@@ -623,7 +647,31 @@ export function HotspotsPage({
     />
   </>
 
-  if (bootError) {
+  const hotspotActions = <details className="hotspot-page-actions" onBlur={(event) => { const next = event.relatedTarget as HTMLElement | null; if (next && !event.currentTarget.contains(next)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
+    <summary className="button secondary" aria-label="更多热点操作"><MoreHorizontal size={16} /></summary>
+    <div>
+      <button className="button ghost compact" onClick={() => setHotImportOpen(true)}><FileUp size={16} />导入</button>
+      <button className="button ghost compact" onClick={openSourceManager}><Settings size={16} aria-hidden="true" />平台设置</button>
+      <button className="button ghost compact" onClick={event => {
+        const menu = event.currentTarget.closest('details')
+        menu?.querySelector('summary')?.focus()
+        if (menu) menu.open = false
+        setTopHubOpen(true)
+      }}><ListPlus size={16} aria-hidden="true" />从 TopHub 添加</button>
+      {!bootError && <button className="button ghost compact" onClick={() => setPlatformAuthOpen(true)}><KeyRound size={16} />平台授权</button>}
+    </div>
+  </details>
+  const topHubDialog = topHubOpen && <TopHubCatalog
+    managed={sources}
+    onClose={() => setTopHubOpen(false)}
+    onAdded={source => {
+      setSources(current => current.some(item => item.id === source.id) ? current : [...current, source])
+      setHiddenSourceIds(current => new Set([...current, source.id]))
+      setBootError(undefined)
+    }}
+  />
+
+  if (bootError && !sourceManagerOpen) {
     return (
       <section className="hotspot-boot-error">
         <AlertTriangle size={28} />
@@ -632,10 +680,11 @@ export function HotspotsPage({
         <button className="button primary" onClick={() => window.location.reload()}>
           <RefreshCw size={16} />重新启动
         </button>
-        <button className="button secondary" onClick={() => setHotImportOpen(true)}>导入热点</button>
+        {hotspotActions}
         <p className="micro-copy">本地收藏可用，本次可带入 {offlineAdditions.length || activeFavorites.length} 条热点，单次最多 {MAX_TOPIC_FAVORITES} 条。</p>
         <button className="button secondary" onClick={openTopicsFromFavorites}>去选题</button>
         {hotImportDialog}
+        {topHubDialog}
         {topicSelectionDialog}
         {ConfirmPortal}
       </section>
@@ -657,14 +706,7 @@ export function HotspotsPage({
             <button className="button secondary" onClick={() => openFilterDialog('wall')}>
               <Funnel aria-hidden="true" size={16} />智能筛选
             </button>
-            <details className="hotspot-page-actions" onBlur={(event) => { const next = event.relatedTarget as HTMLElement | null; if (next && !event.currentTarget.contains(next)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
-              <summary className="button secondary" aria-label="更多热点操作"><MoreHorizontal size={16} /></summary>
-              <div>
-                <button className="button ghost compact" onClick={() => setHotImportOpen(true)}><FileUp size={16} />导入</button>
-                <button className="button ghost compact" onClick={openSourceManager}><Settings size={16} aria-hidden="true" />平台设置</button>
-                <button className="button ghost compact" onClick={() => setPlatformAuthOpen(true)}><KeyRound size={16} />平台授权</button>
-              </div>
-            </details>
+            {hotspotActions}
             <button
               className="button primary"
               disabled={refreshingAll || !sources.length}
@@ -706,15 +748,19 @@ export function HotspotsPage({
                 {activeSource && (
                   <div className="hotspot-feed-actions">
                     {activeResult?.status === 'ready' && activeResult.updateTime && Number.isFinite(Date.parse(activeResult.updateTime)) && (
-                      <time dateTime={activeResult.updateTime}>{formatFullDate(activeResult.updateTime)}</time>
+                      <time dateTime={activeResult.updateTime}>{activeSource.manualRefresh && '上次获取 '}{formatFullDate(activeResult.updateTime)}</time>
                     )}
-                    <button className="icon-button" aria-label="刷新当前平台" onClick={() => void refreshBatch([activeSource.id])}>
-                      <RefreshCw size={16} className={loadingIds.has(activeSource.id) ? 'spin' : ''} />
-                    </button>
+                    {activeSource.manualRefresh
+                      ? <button className="button secondary compact" disabled={loadingIds.has(activeSource.id)} onClick={() => void refreshTopHub(activeSource.id)}>手动刷新 · 约 ¥0.01/次</button>
+                      : <button className="icon-button" aria-label="刷新当前平台" disabled={loadingIds.has(activeSource.id)} onClick={() => void refreshBatch([activeSource.id])}>
+                        <RefreshCw size={16} className={loadingIds.has(activeSource.id) ? 'spin' : ''} />
+                      </button>}
                   </div>
                 )}
               </header>
-              {activeResult?.status === 'ready' ? (
+              {activeSource?.manualRefresh && !activeResult ? <div className="hotspot-mini-empty">{loadingIds.has(activeSource.id) ? '正在获取榜单' : '尚未刷新'}</div>
+               : activeSource?.manualRefresh && activeResult?.status === 'ready' && !activeResult.items.length ? <div className="hotspot-mini-empty">本次榜单没有条目</div>
+               : activeResult?.status === 'ready' ? (
                 <ol key={activeSource?.id} className="hot-item-list">
                   {activeResult.items.map((item) => {
                     const key = hotItemKey(item)
@@ -961,7 +1007,7 @@ export function HotspotsPage({
             <header>
               <div>
                 <span className="eyebrow">PLATFORM DISPLAY</span>
-                <h2 id="source-manager-title">管理热榜平台</h2>
+                <h2 id="source-manager-title">平台设置</h2>
               </div>
               <button
                 className="icon-button"
@@ -1020,6 +1066,13 @@ export function HotspotsPage({
                     <span className="source-manager-name">
                       <strong>{source.displayName}</strong>
                     </span>
+                    {source.manualRefresh && <button type="button" className="button ghost compact" onClick={() => void (async () => {
+                      try {
+                        await window.moliu.topHub.remove(source.id)
+                        setSources(current => current.filter(item => item.id !== source.id))
+                        setSourceManagerOrder(current => current.filter(item => item.id !== source.id))
+                      } catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
+                    })()}>移除</button>}
                     <input
                       type="checkbox"
                       name="sourceVisible"
@@ -1198,6 +1251,7 @@ export function HotspotsPage({
       {topicSelectionDialog}
       {ConfirmPortal}
       {hotImportDialog}
+      {topHubDialog}
     </div>
   )
 }

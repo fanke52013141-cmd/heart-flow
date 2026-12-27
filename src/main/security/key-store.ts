@@ -11,6 +11,11 @@ export class KeyStore {
     return safeStorage.encryptString(apiKey.trim())
   }
 
+  decrypt(encrypted: Buffer): string {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('当前系统无法解密 Access Key')
+    return safeStorage.decryptString(encrypted)
+  }
+
   read(providerId: string): string {
     const encrypted = this.database.getEncryptedProviderKey(providerId)
     if (!encrypted) throw new Error('该供应商尚未配置 API Key')

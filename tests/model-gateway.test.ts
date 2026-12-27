@@ -494,6 +494,51 @@ describe('ModelGateway.chat - 端点构建边界', () => {
   })
 })
 
+describe('读取供应商模型目录', () => {
+  it('使用一次只读请求并按供应商顺序去重，不读取已替换的密钥', async () => {
+    const { gateway, keyStore } = makeGateway(makeProvider())
+    const fetchMock = vi.fn(async () => jsonResponse({ data: [
+      { id: 'z-model' }, { id: 'a-model' }, { id: ' z-model ' }, { id: 42 }
+    ] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(gateway.listModels({
+      id: 'provider-1',
+      baseUrl: 'https://custom.example/api/v3/chat/completions',
+      apiKey: 'replacement'
+    })).resolves.toMatchObject({ modelIds: ['z-model', 'a-model'] })
+    expect(keyStore.read).not.toHaveBeenCalled()
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('https://custom.example/api/v3/models', {
+      headers: { Authorization: 'Bearer replacement', Accept: 'application/json' },
+      redirect: 'manual',
+      signal: expect.any(AbortSignal)
+    })
+  })
+
+  it('仅在原地址复用已保存密钥，跨站重定向不会带出密钥', async () => {
+    const provider = makeProvider()
+    const { gateway, keyStore } = makeGateway(provider)
+    const fetchMock = vi.fn(async () => new Response(null, { status: 302, headers: { Location: 'https://other.example/models' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(gateway.listModels({ id: provider.id, baseUrl: 'https://other.example' }))
+      .rejects.toThrow('接口域名已更改')
+    expect(keyStore.read).not.toHaveBeenCalled()
+    expect(fetchMock).not.toHaveBeenCalled()
+    await expect(gateway.listModels({ id: provider.id, baseUrl: provider.baseUrl })).rejects.toThrow('重定向')
+    expect(keyStore.read).toHaveBeenCalledExactlyOnceWith(provider.id)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('区分鉴权失败与未开放目录，不切换到生成接口', async () => {
+    const { gateway } = makeGateway(makeProvider())
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(jsonResponse({}, 401)).mockResolvedValueOnce(jsonResponse({}, 404))
+    vi.stubGlobal('fetch', fetchMock)
+    const input = { baseUrl: 'https://custom.example/v1', apiKey: 'fixture' }
+    await expect(gateway.listModels(input)).rejects.toMatchObject({ kind: 'AuthError' })
+    await expect(gateway.listModels(input)).rejects.toThrow('手动输入模型标识')
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://custom.example/v1/models', 'https://custom.example/v1/models'])
+  })
+})
+
 const PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQmG36HwADfwHg2WmMcAAAAABJRU5ErkJggg=='
 
 describe('ModelGateway.generateImage - 比例制请求', () => {

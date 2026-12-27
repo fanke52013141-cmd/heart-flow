@@ -337,3 +337,138 @@
 .hotspots-page .hot-item-list .hot-item-link { display: flex; align-items: center; min-height: 28px; padding-block: 0; }
 .source-manager-search { margin: 0 var(--space-xl) var(--space-sm); flex-shrink: 0; }
 .hotspots-page .filter-results-workspace > .favorite-empty { background: transparent; border: 0; padding: var(--space-xl) var(--workspace-card-inset); }
+
+.tophub-picker-dialog {
+  width: min(880px, calc(100vw - 40px));
+  height: min(680px, calc(100dvh - 48px));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-solid);
+  box-shadow: var(--shadow-md);
+}
+.tophub-picker-heading { display: flex; align-items: center; gap: var(--space-base); }
+.tophub-picker-header-actions { display: flex; align-items: center; gap: var(--space-xs); }
+.tophub-categories .search-field { margin-bottom: var(--space-sm); min-width: 0; }
+.tophub-categories .search-field input { min-width: 0; font-size: 12px; }
+.tophub-picker-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  background: var(--surface-accent);
+}
+.tophub-picker-dialog.modal-scroll-frame > .modal-scroll-body { flex: 1; padding: 0; overflow: hidden; }
+.tophub-picker {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  min-height: 0;
+}
+.tophub-categories {
+  overflow: auto;
+  padding: var(--space-base);
+  border-right: 1px solid var(--border);
+  background: var(--surface-subtle);
+}
+.tophub-categories h3, .tophub-results-heading h3 {
+  margin: 0;
+  font: 650 14px/1.5 var(--font-sans);
+}
+.tophub-categories h3 { padding: var(--space-xs) var(--space-sm); margin-bottom: var(--space-xs); }
+.tophub-categories button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  width: 100%;
+  min-height: 29px;
+  margin-bottom: 1px;
+  padding: 3px var(--space-sm);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: transparent;
+  text-align: left;
+  white-space: nowrap;
+}
+.tophub-categories button:hover { background: var(--surface-hover); }
+.tophub-categories button[aria-pressed="true"] { background: var(--surface-accent); border-color: var(--border-strong); color: var(--primary); font-weight: 650; }
+.tophub-categories button span + span, .tophub-results-heading > span { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tophub-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-height: 0;
+  padding: var(--space-base) var(--space-xl) var(--space-sm);
+}
+.tophub-results-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+.tophub-picker-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-sm);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+}
+.tophub-picker-setup p { grid-column: 1 / -1; margin: 0; font-size: 12px; color: var(--text-secondary); }
+.tophub-picker-setup .field { margin: 0; }
+.tophub-picker-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.tophub-virtual-rows { position: relative; margin-inline: 2px; }
+.tophub-picker-board {
+  position: absolute;
+  inset-inline: 0;
+  height: 53px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-base);
+  min-height: 53px;
+  padding: 5px var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  background: var(--surface-solid);
+  text-align: left;
+}
+.tophub-picker-board:hover:not(:disabled) { background: var(--surface-hover); }
+.tophub-picker-board[aria-pressed="true"] { background: var(--surface-accent); border-color: var(--border-strong); }
+.tophub-board-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  color: var(--primary);
+  background: var(--surface-subtle);
+}
+.tophub-board-icon img { width: 18px; height: 18px; object-fit: contain; }
+.tophub-board-label :is(strong, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tophub-board-label strong { font-size: 14px; font-weight: 600; }
+.tophub-board-label small, .tophub-board-added { color: var(--text-secondary); font-size: 12px; }
+.tophub-board-indicator { width: 15px; height: 15px; border: 1px solid var(--border-strong); border-radius: 50%; }
+.tophub-picker-board[aria-pressed="true"] .tophub-board-indicator { border: 4px solid var(--primary); }
+.tophub-picker-empty { padding: var(--space-xl) var(--space-sm); text-align: center; color: var(--text-secondary); }
+.tophub-picker-error { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); font-size: 12px; color: var(--danger); }
+.tophub-picker-footer { display: flex; align-items: center; gap: var(--space-sm); }
+.tophub-picker-selection { flex: 1; min-width: 0; font-size: 13px; color: var(--text-secondary); }
+.tophub-picker-selection > span { display: block; overflow-wrap: anywhere; }
+
+@media (max-width: 620px) {
+  .tophub-picker-dialog { width: calc(100vw - 24px); height: calc(100dvh - 32px); }
+  .tophub-picker { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .tophub-categories { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-sm); border-right: 0; border-bottom: 1px solid var(--border); }
+  .tophub-categories .search-field { flex: 0 0 145px; margin: 0; }
+  .tophub-categories h3, .tophub-categories button { flex: none; width: auto; margin: 0; }
+  .tophub-picker-main { padding-inline: var(--space-sm); }
+  .tophub-picker-footer { flex-wrap: wrap; justify-content: flex-end; }
+  .tophub-picker-selection { flex: 1 0 100%; }
+}

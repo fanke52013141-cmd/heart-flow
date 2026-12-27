@@ -1,6 +1,6 @@
 import type { AppDatabase } from '../database.js'
 import type { KeyStore } from '../security/key-store.js'
-import type { ImageQuality, ImageResolution } from '../../shared/contracts.js'
+import type { ImageQuality, ImageResolution, ProviderCatalogInput, ProviderCatalogResult } from '../../shared/contracts.js'
 import { dreaminaGenerateImage, dreaminaPollResult, dreaminaStatus, downloadReferenceImage } from './dreamina-cli.js'
 import { doubaoSearchErrorMessage, resolveSearchEndpoint } from '../services/material-search-service.js'
 import { extractTaggedBlock } from './extract-block.js'
@@ -139,6 +139,54 @@ export class ModelGateway {
       this.breaker.onResult(providerId, false, kind)
       throw error
     }
+  }
+
+  /** 读取 OpenAI 兼容模型目录，不提交生成请求。 */
+  async listModels({ id, baseUrl, apiKey }: ProviderCatalogInput): Promise<ProviderCatalogResult> {
+    const endpoint = new URL(buildApiBase(baseUrl, ''))
+    if (endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
+      throw new GatewayError('ProviderConfigError', '请使用不带认证信息、查询参数或片段的接口地址')
+    }
+    endpoint.pathname = endpoint.pathname.replace(/\/+$/, '').replace(/\/(?:models|images\/generations)$/i, '') + '/models'
+    const enteredKey = apiKey?.trim()
+    const savedProvider = !enteredKey && id ? this.database.getProvider(id) : undefined
+    if (savedProvider && new URL(buildApiBase(savedProvider.baseUrl, '')).origin !== endpoint.origin) {
+      throw new GatewayError('ProviderConfigError', '接口域名已更改，请填写新地址的访问密钥')
+    }
+    const key = enteredKey || (savedProvider ? this.keyStore.read(savedProvider.id) : '')
+    if (!key) throw new GatewayError('ProviderConfigError', '请先填写访问密钥')
+
+    const startedAt = performance.now()
+    let response: Response
+    try {
+      response = await fetch(endpoint.href, {
+        headers: { Authorization: `Bearer ${key}`, Accept: 'application/json' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15_000)
+      })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'TimeoutError') {
+        throw new GatewayError('TimeoutError', '读取模型列表超时')
+      }
+      throw normalizeError(error, endpoint.href)
+    }
+    if (response.status >= 300 && response.status < 400) {
+      throw new GatewayError('ProviderConfigError', '模型目录返回了重定向，请填写供应商最终接口地址', response.status)
+    }
+    if (response.status === 404 || response.status === 405 || response.status === 501) {
+      throw new GatewayError('ProviderError', '该地址没有开放模型列表，可使用「添加模型」手动输入模型标识', response.status)
+    }
+    if (!response.ok) throw fromHttpError(response.status, undefined, endpoint.href)
+    const payload = await response.json().catch(() => null) as { data?: unknown } | null
+    if (!Array.isArray(payload?.data)) {
+      throw new GatewayError('ParseError', '供应商未返回兼容的模型列表，可手动添加模型')
+    }
+    const models = new Set<string>()
+    for (const item of payload.data) {
+      const modelId = typeof item?.id === 'string' ? item.id.trim() : ''
+      if (modelId && modelId.length <= 160) models.add(modelId)
+    }
+    return { modelIds: [...models], latencyMs: Math.round(performance.now() - startedAt) }
   }
 
   /**

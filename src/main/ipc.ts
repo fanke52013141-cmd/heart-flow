@@ -1,3 +1,4 @@
+import { TopHubService, topHubHash, topHubSourceId } from './services/tophub-service.js'
 import { analysePlan, editorialInputs } from './services/editorial-plan.js'
 import { blockers, decisions } from '../shared/editorial-quality.js'
 import { intentNames, scopes as preferenceScopes, stages as preferenceStages } from '../shared/editing-preferences.js'
@@ -45,6 +46,7 @@ import type {
   SaveTopicInput,
   SaveProviderInput,
   ProviderDraftTestInput,
+  ProviderCatalogInput,
   GenerateTopicsInput,
   RetryTopicInput,
   AddSearchMaterialInput,
@@ -369,6 +371,14 @@ export function registerIpc(container: AppContainer): void {
 
   handle('providers:presets', () => PROVIDER_PRESETS)
   handle('providers:list', () => database.listProviders())
+  handle('providers:list-models', (_event, raw: ProviderCatalogInput) => {
+    const { id, baseUrl, apiKey } = z.object({
+      id: z.string().optional(),
+      baseUrl: z.string().trim().min(1).max(500),
+      apiKey: z.string().trim().max(10_000).optional()
+    }).parse(raw)
+    return gateway.listModels({ id, baseUrl, apiKey })
+  })
   handle('providers:save', (_event, raw: SaveProviderInput) => {
     const input = providerSchema.parse(raw)
     const encryptedKey = input.apiKey ? keyStore.encrypt(input.apiKey) : undefined
@@ -685,6 +695,15 @@ export function registerIpc(container: AppContainer): void {
     database.removeAccountStyleSample(requireId(id))
   })
 
+  const topHub = new TopHubService(database, keyStore)
+  handle('tophub:state', () => topHub.state())
+  handle('tophub:save-key', (_event, raw: unknown) => topHub.saveKey(z.string().trim().min(1).max(512).regex(/^[\x21-\x7e]+$/).parse(raw)))
+  handle('tophub:clear-key', () => topHub.clearKey())
+  handle('tophub:sync-page', (_event, restart: unknown) => topHub.syncPage(z.boolean().optional().parse(restart)))
+  handle('tophub:add', (_event, raw: unknown) => topHub.add(topHubHash.parse(raw)))
+  handle('tophub:remove', (_event, raw: unknown) => topHub.remove(topHubSourceId.parse(raw)))
+  handle('tophub:refresh-one', (_event, raw: unknown) => topHub.refreshOne(topHubSourceId.parse(raw)))
+
   handle('hotspots:bootstrap', () => hotspotService.bootstrap())
   handle('hotspots:preferences:save', (_event, raw: SaveHotSourcePreferencesInput) => {
     const input = z.object({
@@ -705,6 +724,7 @@ export function registerIpc(container: AppContainer): void {
     if (sourceIds && (!Array.isArray(sourceIds) || sourceIds.some((id) => typeof id !== 'string'))) {
       throw new Error('热点源参数无效')
     }
+    if (sourceIds?.some(id => id.startsWith('tophub-'))) throw new Error('TopHub 榜单只能单独手动刷新')
     return hotspotService.refresh(sourceIds)
   })
   handle('hotspots:favorites:list', (_event, includeArchived?: boolean) => database.listHotFavorites(includeArchived === true))

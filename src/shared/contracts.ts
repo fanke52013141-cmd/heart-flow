@@ -178,6 +178,17 @@ export interface ProviderDraftTestInput {
   mode?: 'chat' | 'image' | 'search' | 'cli'
 }
 
+export interface ProviderCatalogInput {
+  id?: string
+  baseUrl: string
+  apiKey?: string
+}
+
+export interface ProviderCatalogResult {
+  modelIds: string[]
+  latencyMs: number
+}
+
 /** 即梦 CLI 状态：不消耗额度，user_credit 同时用于登录态探测 */
 export interface DreaminaStatus {
   /** 是否检测到 CLI 可执行文件 */
@@ -504,6 +515,8 @@ export interface HotServiceStatus {
 }
 
 export interface HotSource {
+  manualRefresh?: boolean
+  logo?: string
   id: string
   path: string
   displayName: string
@@ -1474,6 +1487,7 @@ export interface MoliuApi {
     test(id: string): Promise<ProviderTestResult>
     /** 保存前用表单配置测试连接 */
     testDraft(input: ProviderDraftTestInput): Promise<ProviderTestResult>
+    listModels(input: ProviderCatalogInput): Promise<ProviderCatalogResult>
     /** 查询模型调用日志；providerId 省略时返回全部 */
     logs(providerId?: string): Promise<ModelCallLog[]>
   }
@@ -1522,6 +1536,7 @@ export interface MoliuApi {
     saveStyleSample(input: SaveAccountStyleSampleInput): Promise<AccountStyleSample>
     removeStyleSample(id: string): Promise<void>
   }
+  topHub: import('./tophub.js').TopHubApi
   hotspots: {
     bootstrap(): Promise<HotspotBootstrap>
     saveSourcePreferences(input: SaveHotSourcePreferencesInput): Promise<HotSourcePreference[]>

@@ -16,6 +16,7 @@ import type {
   MoliuApi,
   MaterialSearchInput,
   ProviderDraftTestInput,
+  ProviderCatalogInput,
   RestoreVersionInput,
   SaveAccountInput,
   SaveHotSourcePreferencesInput,
@@ -100,6 +101,7 @@ const api: MoliuApi = {
     remove: (id: string) => ipcRenderer.invoke('providers:remove', id),
     test: (id: string) => ipcRenderer.invoke('providers:test', id),
     testDraft: (input: ProviderDraftTestInput) => ipcRenderer.invoke('providers:test-draft', input),
+    listModels: (input: ProviderCatalogInput) => ipcRenderer.invoke('providers:list-models', input),
     logs: (providerId?: string) => ipcRenderer.invoke('providers:logs', providerId)
   },
   dreamina: {
@@ -146,6 +148,15 @@ const api: MoliuApi = {
     listStyleSamples: (profileId: string) => ipcRenderer.invoke('accounts:samples:list', profileId),
     saveStyleSample: (input: SaveAccountStyleSampleInput) => ipcRenderer.invoke('accounts:samples:save', input),
     removeStyleSample: (id: string) => ipcRenderer.invoke('accounts:samples:remove', id)
+  },
+  topHub: {
+    state: () => ipcRenderer.invoke('tophub:state'),
+    saveKey: key => ipcRenderer.invoke('tophub:save-key', key),
+    clearKey: () => ipcRenderer.invoke('tophub:clear-key'),
+    syncPage: restart => ipcRenderer.invoke('tophub:sync-page', restart),
+    add: id => ipcRenderer.invoke('tophub:add', id),
+    remove: id => ipcRenderer.invoke('tophub:remove', id),
+    refreshOne: id => ipcRenderer.invoke('tophub:refresh-one', id)
   },
   hotspots: {
     bootstrap: () => ipcRenderer.invoke('hotspots:bootstrap'),

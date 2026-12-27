@@ -1,16 +1,18 @@
 import { PageHeader } from '../components/PageHeader'
 import { NumberInput } from '../components/NumberInput'
+import { ModalBase } from '../components/ModalBase'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
   CircleAlert,
-
-
+  ChevronDown,
   Copy,
+  ListPlus,
   Plus,
-
+  Search,
   ShieldCheck,
   Trash2,
+  X,
   Zap
 } from 'lucide-react'
 import type {
@@ -83,6 +85,8 @@ function newModel(isDefault = false, kind: ProviderModelKind = 'text'): SaveProv
   }
 }
 
+const MODEL_KIND_LABELS: Record<ProviderModelKind, string> = { text: '文本', image: '生图', search: '搜索' }
+
 /** 模型归一化类型：缺省视为文本（旧数据兼容） */
 function modelKindOf(model: { kind?: ProviderModelKind }): ProviderModelKind {
   return model.kind === 'image' ? 'image' : model.kind === 'search' ? 'search' : 'text'
@@ -100,13 +104,20 @@ export function ProvidersPage({
   const [presets, setPresets] = useState<ProviderPreset[]>([])
   const [form, setForm] = useState<SaveProviderInput>(emptyForm)
   const [selectedId, setSelectedId] = useState<string>()
+  const [topHubSelected, setTopHubSelected] = useState(false)
+  const [topHubConfigured, setTopHubConfigured] = useState<boolean>()
+  const [topHubKey, setTopHubKey] = useState('')
   const [saving, setSaving] = useState(false)
   const [draftTesting, setDraftTesting] = useState(false)
+  const [catalogLoading, setCatalogLoading] = useState(false)
+  const [catalogIds, setCatalogIds] = useState<string[]>()
+  const modelList = useRef<HTMLDivElement>(null)
+  const catalogTrigger = useRef<HTMLButtonElement>(null)
   const [draftStatus, setDraftStatus] = useState<{ ok: boolean; message: string }>()
   /** 模型请求参数的编辑草稿（按模型下标）；保存时才解析成对象，允许中途是半截 JSON */
   const [paramsDrafts, setParamsDrafts] = useState<Record<number, string>>({})
   /** 即梦 CLI：接入状态与 headless 登录（应用不接触 token，登录态由 CLI 持久化） */
-  const isCli = form.accessMode === 'dreamina-cli'
+  const isCli = !topHubSelected && form.accessMode === 'dreamina-cli'
   const [cliStatus, setCliStatus] = useState<DreaminaStatus | null>(null)
   const [cliChecking, setCliChecking] = useState(false)
   const [cliLoginInfo, setCliLoginInfo] = useState<DreaminaLoginInfo | null>(null)
@@ -120,9 +131,10 @@ export function ProvidersPage({
   // 表单基线：记录最近一次「载入/保存」的表单快照。密钥与模型配置填写成本高，
   // 切换供应商 / 选预设 / 新建空白前若未保存，必须先确认而不是静默丢弃
   const formBaseline = useRef(JSON.stringify(emptyForm()))
-  const formDirty = JSON.stringify(form) !== formBaseline.current || Object.keys(paramsDrafts).length > 0
+  const formDirty = topHubSelected ? Boolean(topHubKey.trim())
+    : JSON.stringify(form) !== formBaseline.current || Object.keys(paramsDrafts).length > 0
   const guardUnsavedForm = async (action: string): Promise<boolean> => {
-    if (saving || draftTesting) return false
+    if (saving || draftTesting || catalogLoading) return false
     if (!formDirty) return true
     return confirm({ title: '有未保存的修改', message: `当前连接的修改还没保存，${action}会丢弃这些修改。`, danger: true, confirmLabel: '丢弃并继续' })
   }
@@ -130,6 +142,17 @@ export function ProvidersPage({
   useEffect(() => {
     void window.moliu.providers.presets().then(setPresets)
   }, [])
+
+  useEffect(() => {
+    if (!topHubSelected) return
+    let closed = false
+    void window.moliu.topHub.state().then(state => {
+      if (!closed) setTopHubConfigured(current => current ?? state.configured)
+    }).catch(error => {
+      if (!closed) showToast({ type: 'error', message: errorMessage(error) })
+    })
+    return () => { closed = true }
+  }, [topHubSelected, showToast])
 
   const refreshCliStatus = useCallback(async (): Promise<void> => {
     setCliChecking(true)
@@ -180,9 +203,39 @@ export function ProvidersPage({
   )
 
   async function chooseProvider(provider: ProviderSummary): Promise<void> {
-    if (saving || draftTesting || provider.id === selectedId) return
+    if (!topHubSelected && provider.id === selectedId) return
     if (!(await guardUnsavedForm('切换到其他供应商'))) return
+    setTopHubSelected(false)
+    setTopHubKey('')
     loadProviderIntoForm(provider)
+  }
+
+  async function chooseTopHub(): Promise<void> {
+    if (topHubSelected || !(await guardUnsavedForm('切换到 TOPHUB'))) return
+    setTopHubConfigured(undefined)
+    setTopHubSelected(true)
+  }
+
+  async function updateTopHubKey(clear = false): Promise<void> {
+    if (saving || (!clear && !topHubKey.trim())) return
+    if (clear && !(await confirm({
+      title: '清除 TOPHUB API Key？',
+      message: '重新配置密钥后才能继续同步目录和刷新榜单。',
+      danger: true,
+      confirmLabel: '清除密钥'
+    }))) return
+    setSaving(true)
+    try {
+      if (clear) await window.moliu.topHub.clearKey()
+      else await window.moliu.topHub.saveKey(topHubKey.trim())
+      setTopHubKey('')
+      setTopHubConfigured(!clear)
+      showToast({ type: 'success', message: clear ? 'TOPHUB 密钥已清除' : 'TOPHUB 密钥已加密保存' })
+    } catch (error) {
+      showToast({ type: 'error', message: errorMessage(error) })
+    } finally {
+      setSaving(false)
+    }
   }
 
   function loadProviderIntoForm(provider: ProviderSummary): void {
@@ -255,6 +308,64 @@ export function ProvidersPage({
     }
     setForm(next)
     formBaseline.current = JSON.stringify(next)
+  }
+
+  async function discoverModels(): Promise<void> {
+    if (saving || draftTesting || catalogLoading || isCli) return
+    const valid = validate(
+      { displayName: form.displayName, baseUrl: form.baseUrl, apiKey: form.apiKey ?? '' },
+      {
+        baseUrl: value => isSafeUrl(value.trim()) ? null : '请先填写有效的接口地址',
+        apiKey: value => value.trim() || selected?.hasApiKey ? null : '请先填写访问密钥'
+      }
+    )
+    if (!valid) return
+    setCatalogLoading(true)
+    setDraftStatus(undefined)
+    try {
+      const result = await window.moliu.providers.listModels({
+        id: form.id,
+        baseUrl: form.baseUrl.trim(),
+        apiKey: form.apiKey?.trim() || undefined
+      })
+      const existingIds = new Set(form.models.map(model => model.modelId.trim()))
+      const available = result.modelIds.filter(id => !existingIds.has(id))
+      const summary = result.modelIds.length
+        ? `读取到 ${result.modelIds.length} 个模型 · ${result.latencyMs}ms`
+        : '连接成功，供应商返回了空模型列表'
+      setDraftStatus({ ok: true, message: result.modelIds.length && !available.length ? summary + ' · 都已添加' : summary })
+      if (available.length) setCatalogIds(available)
+    } catch (error) {
+      setDraftStatus({ ok: false, message: errorMessage(error) })
+    } finally {
+      setCatalogLoading(false)
+    }
+  }
+
+  function focusModel(index: number): void {
+    requestAnimationFrame(() => {
+      const input = modelList.current?.querySelectorAll<HTMLInputElement>('input[name="modelId"]')[index]
+      input?.focus()
+    })
+  }
+
+  function addCatalogModels(ids: string[], kind: ProviderModelKind): void {
+    const first = form.models[0]
+    const blankStarter = form.models.length === 1 && first &&
+      !paramsDrafts[0]?.trim() && JSON.stringify(first) === JSON.stringify(newModel(true, modelKindOf(first)))
+    const existing = blankStarter ? [] : form.models
+    const existingIds = new Set(existing.map(model => model.modelId.trim()))
+    const needsDefault = !existing.some(model => modelKindOf(model) === kind && model.enabled && model.isDefault)
+    const imported = ids.filter(id => !existingIds.has(id)).map((modelId, index) => ({
+      ...newModel(needsDefault && index === 0, kind),
+      modelId,
+      displayName: modelId.slice(0, 120)
+    }))
+    const models = [...existing, ...imported]
+    setForm({ ...form, models, defaultModel: models.find(model => model.isDefault)?.modelId ?? '' })
+    if (blankStarter) setParamsDrafts({})
+    setCatalogIds(undefined)
+    focusModel(existing.length)
   }
 
   /** 保存前先测试：文本 / 生图 / 搜索端点与即梦 CLI 各自探测（挂了哪类就测哪类） */
@@ -407,7 +518,7 @@ export function ProvidersPage({
       return
     }
 
-    if (saving || draftTesting) return
+    if (saving || draftTesting || catalogLoading) return
     setSaving(true)
     try {
       const saved = await window.moliu.providers.testAndSave({
@@ -505,9 +616,12 @@ export function ProvidersPage({
   }
 
   function removeModel(index: number): void {
-    setParamsDrafts({})
+    if (form.models.length === 1) return
+    setParamsDrafts(current => Object.fromEntries(Object.entries(current).flatMap(([key, value]) => {
+      const position = Number(key)
+      return position === index ? [] : [[position > index ? position - 1 : position, value]]
+    })))
     setForm((current) => {
-      if (current.models.length === 1) return current
       const removed = current.models[index]
       const removedWasDefault = removed?.isDefault
       const removedKind = removed ? modelKindOf(removed) : 'text'
@@ -534,6 +648,8 @@ export function ProvidersPage({
             className="button secondary"
             onClick={() => void (async () => {
               if (!(await guardUnsavedForm('新增配置'))) return
+              setTopHubSelected(false)
+              setTopHubKey('')
               setSelectedId(undefined)
               clearAll()
               setDraftStatus(undefined)
@@ -551,30 +667,56 @@ export function ProvidersPage({
       <section className="provider-layout page-workspace">
         <div className="provider-list-column">
           <div className="section-heading">
-            <div><h3>已配置供应商</h3></div>
+            <div><h3>供应商与服务</h3></div>
           </div>
 
           <div className="provider-list">
-            {providers.length ? providers.map((provider) => {
-              const model = provider.models.find((item) => item.modelId === provider.defaultModel) ?? provider.models[0]
+            {providers.map(provider => {
+              const active = !topHubSelected && selectedId === provider.id
               return (
-                <article key={provider.id} className={`provider-card ${selectedId === provider.id ? 'selected' : ''}`}>
-                  <button type="button" className="provider-select" aria-pressed={selectedId === provider.id} onClick={() => void chooseProvider(provider)}>
+                <article key={provider.id} className={`provider-card ${active ? 'selected' : ''}`}>
+                  <button type="button" className="provider-select" aria-pressed={active} onClick={() => void chooseProvider(provider)}>
                     <strong title={provider.displayName}>{provider.displayName}</strong>
-                    <span>{model?.displayName || model?.modelId || provider.defaultModel || '未配置模型'}{provider.models.length > 1 ? ` · ${provider.models.length} 个模型` : ''}</span>
                   </button>
                 </article>
               )
-            }) : (
-              <div className="provider-empty">
-                <strong>暂无供应商</strong>
-              </div>
-            )}
+            })}
+            <article className={`provider-card ${topHubSelected ? 'selected' : ''}`}>
+              <button type="button" className="provider-select" aria-pressed={topHubSelected} onClick={() => void chooseTopHub()}>
+                <strong>TOPHUB</strong>
+              </button>
+            </article>
           </div>
-
         </div>
 
-        <fieldset disabled={saving || draftTesting} className="panel provider-editor">
+        {topHubSelected ? <form className="panel provider-editor" aria-labelledby="tophub-config-title" onSubmit={event => {
+          event.preventDefault()
+          void updateTopHubKey()
+        }}>
+          <div className="section-heading">
+            <h3 id="tophub-config-title">TOPHUB</h3>
+            {topHubConfigured !== undefined && <span role="status" className={`status-pill ${topHubConfigured ? 'success' : 'muted'}`}>
+              {topHubConfigured ? '已配置' : '未配置'}
+            </span>}
+          </div>
+
+          <label className="field">
+            <span>API Key</span>
+            <input type="password" name="topHubApiKey" autoComplete="off" spellCheck={false}
+              value={topHubKey} placeholder={topHubConfigured ? '••••••••••••••••' : undefined}
+              disabled={saving} onChange={event => setTopHubKey(event.target.value)} />
+          </label>
+
+          <div className="editor-footer">
+            <div className="editor-footer-actions">
+              {topHubConfigured && <button type="button" className="button secondary" disabled={saving}
+                onClick={() => void updateTopHubKey(true)}>清除密钥</button>}
+              <button type="submit" className="button primary" disabled={saving || !topHubKey.trim()}>
+                <ShieldCheck size={16} aria-hidden="true" />保存密钥
+              </button>
+            </div>
+          </div>
+        </form> : <fieldset disabled={saving || draftTesting || catalogLoading} className="panel provider-editor">
           <div className="section-heading">
             <div>
               
@@ -677,21 +819,21 @@ export function ProvidersPage({
 
           <section className="model-catalog">
             <div className="model-catalog-heading">
-              <div>
-                
-                <h4>模型与别名</h4>
+              <h4>模型</h4>
+              <div className="model-catalog-actions">
+                {!isCli && !form.models.every(model => modelKindOf(model) === 'search') &&
+                  <button ref={catalogTrigger} type="button" className="button secondary compact" onClick={() => void discoverModels()}>
+                    <ListPlus size={16} aria-hidden="true" />{catalogLoading ? '读取中…' : '测试并拉取模型'}
+                  </button>}
+                <button type="button" className="button secondary compact" onClick={() => {
+                  setForm(current => ({ ...current, models: [...current.models, newModel(false)] }))
+                  focusModel(form.models.length)
+                }}>
+                  <Plus size={16} aria-hidden="true" />添加模型
+                </button>
               </div>
-              <button
-                className="button ghost compact"
-                onClick={() => setForm((current) => ({
-                  ...current,
-                  models: [...current.models, newModel(false)]
-                }))}
-              >
-                <Plus size={16} />添加模型
-              </button>
             </div>
-            <div className="model-editor-list">
+            <div className="model-editor-list" ref={modelList}>
               {form.models.map((model, index) => (
                 <article className="model-editor-card" key={model.id ?? `new-${index}`}>
                   <div className="model-editor-topline">
@@ -710,7 +852,7 @@ export function ProvidersPage({
                         <label key={kind}>
                           <input type="radio" name={`model-kind-${index}`} checked={modelKindOf(model) === kind}
                             onChange={() => updateModel(index, { kind })} />
-                          {kind === 'text' ? '文本' : kind === 'image' ? '生图' : '搜索'}
+                          {MODEL_KIND_LABELS[kind]}
                         </label>
                       ))}
                     </div>
@@ -760,86 +902,86 @@ export function ProvidersPage({
                       />
                     </label>
                   </div>
-                  <div className="model-limit-fields">
-                    <label className="field">
-                      <span>上下文上限</span>
-                      <NumberInput
-                        inputMode="numeric"
-                        name="contextLimit"
-                        autoComplete="off"
-                        min="1"
-                        value={model.contextLimit ?? ''}
-                        onChange={(event) => updateModel(index, {
-                          contextLimit: event.target.value ? Number(event.target.value) : undefined
-                        })}
-                        placeholder="400000…"
-                      />
-                    </label>
-                    <label className="field">
-                      <span>输出上限</span>
-                      <NumberInput
-                        inputMode="numeric"
-                        name="outputLimit"
-                        autoComplete="off"
-                        min="1"
-                        value={model.outputLimit ?? ''}
-                        onChange={(event) => updateModel(index, {
-                          outputLimit: event.target.value ? Number(event.target.value) : undefined
-                        })}
-                        placeholder="128000…"
-                      />
-                    </label>
-                  </div>
-                  <section className="model-advanced-fields" aria-labelledby={`model-advanced-${index}`}>
-                    <h5 id={`model-advanced-${index}`}>高级模型参数</h5>
+                  <details className="model-advanced-fields">
+                    <summary><ChevronDown size={14} aria-hidden="true" />高级参数</summary>
+                    <div className="model-limit-fields">
+                      <label className="field">
+                        <span>上下文上限</span>
+                        <NumberInput
+                          inputMode="numeric"
+                          name="contextLimit"
+                          autoComplete="off"
+                          min="1"
+                          value={model.contextLimit ?? ''}
+                          onChange={(event) => updateModel(index, {
+                            contextLimit: event.target.value ? Number(event.target.value) : undefined
+                          })}
+                          placeholder="400000…"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>输出上限</span>
+                        <NumberInput
+                          inputMode="numeric"
+                          name="outputLimit"
+                          autoComplete="off"
+                          min="1"
+                          value={model.outputLimit ?? ''}
+                          onChange={(event) => updateModel(index, {
+                            outputLimit: event.target.value ? Number(event.target.value) : undefined
+                          })}
+                          placeholder="128000…"
+                        />
+                      </label>
+                    </div>
                     <div className="model-advanced-grid">
-                    <label className="field">
-                      <span>推理档位</span>
-                      <input
-                        name="reasoningVariants"
+                      <label className="field">
+                        <span>推理档位</span>
+                        <input
+                          name="reasoningVariants"
+                          autoComplete="off"
+                          spellCheck={false}
+                          autoCapitalize="off"
+                          autoCorrect="off"
+                          value={model.reasoningVariants.join(', ')}
+                          onChange={(event) => updateModel(index, {
+                            reasoningVariants: event.target.value
+                              .split(',')
+                              .map((item) => item.trim())
+                              .filter(Boolean)
+                          })}
+                          placeholder="low, medium, high…"
+                        />
+                      </label>
+                      <label className="field">
+                        <span>单张成本（USD）</span>
+                        <NumberInput
+                          inputMode="decimal"
+                          name="pricePerImage"
+                          autoComplete="off"
+                          min="0"
+                          step="0.0001"
+                          value={model.pricePerImage ?? ''}
+                          onChange={(event) => updateModel(index, {
+                            pricePerImage: event.target.value ? Number(event.target.value) : undefined
+                          })}
+                          placeholder="0.02…"
+                        />
+                      </label>
+                    </div>
+                    <label className="field full">
+                      <span>请求参数</span>
+                      <textarea
+                        name="modelParams"
                         autoComplete="off"
                         spellCheck={false}
-                        autoCapitalize="off"
-                        autoCorrect="off"
-                        value={model.reasoningVariants.join(', ')}
-                        onChange={(event) => updateModel(index, {
-                          reasoningVariants: event.target.value
-                            .split(',')
-                            .map((item) => item.trim())
-                            .filter(Boolean)
-                        })}
-                        placeholder="low, medium, high…"
+                        rows={2}
+                        value={paramsTextFor(index, model)}
+                        onChange={(event) => setParamsDrafts((current) => ({ ...current, [index]: event.target.value }))}
+                        placeholder='{"thinking":{"type":"disabled"}}'
                       />
                     </label>
-                    <label className="field">
-                      <span>单张成本（USD）</span>
-                      <NumberInput
-                        inputMode="decimal"
-                        name="pricePerImage"
-                        autoComplete="off"
-                        min="0"
-                        step="0.0001"
-                        value={model.pricePerImage ?? ''}
-                        onChange={(event) => updateModel(index, {
-                          pricePerImage: event.target.value ? Number(event.target.value) : undefined
-                        })}
-                        placeholder="0.02…"
-                      />
-                    </label>
-                  </div>
-                  <label className="field full">
-                    <span>请求参数</span>
-                    <textarea
-                      name="modelParams"
-                      autoComplete="off"
-                      spellCheck={false}
-                      rows={2}
-                      value={paramsTextFor(index, model)}
-                      onChange={(event) => setParamsDrafts((current) => ({ ...current, [index]: event.target.value }))}
-                      placeholder='{"thinking":{"type":"disabled"}}'
-                    />
-                  </label>
-                  </section>
+                  </details>
                 </article>
               ))}
             </div>
@@ -872,7 +1014,7 @@ export function ProvidersPage({
                 onClick={() => void testDraft()}
               >
                 {draftTesting ? <span className="spinner tiny" /> : <Zap size={16} />}
-                {draftTesting ? '测试中' : '测试连接'}
+                {draftTesting ? '验证中…' : isCli ? '检测本机 CLI' : '验证模型能力'}
               </button>
               <button
                 className="button primary"
@@ -884,9 +1026,18 @@ export function ProvidersPage({
               </button>
             </div>
           </div>
-        </fieldset>
+        </fieldset>}
       </section>
 
+      {catalogIds && <ProviderModelPicker
+        ids={catalogIds}
+        initialKind={modelKindOf(form.models.find(model => model.enabled) ?? {})}
+        onAdd={addCatalogModels}
+        onClose={() => {
+          setCatalogIds(undefined)
+          requestAnimationFrame(() => catalogTrigger.current?.focus())
+        }}
+      />}
       {ConfirmPortal}
     </div>
   )
@@ -894,4 +1045,71 @@ export function ProvidersPage({
 
 function normalizeOptionalNumber(value: number | undefined): number | undefined {
   return value && Number.isSafeInteger(value) && value > 0 ? value : undefined
+}
+interface ProviderModelPickerProps {
+  ids: string[]
+  initialKind: ProviderModelKind
+  onAdd(ids: string[], kind: ProviderModelKind): void
+  onClose(): void
+}
+
+function ProviderModelPicker({ ids, initialKind, onAdd, onClose }: ProviderModelPickerProps): React.JSX.Element {
+  const [query, setQuery] = useState('')
+  const [kind, setKind] = useState(initialKind)
+  const [page, setPage] = useState(0)
+  const [selected, setSelected] = useState<Set<string>>(() => new Set())
+  const list = useRef<HTMLDivElement>(null)
+  const pageSize = 50
+  const keyword = query.trim().toLocaleLowerCase()
+  const matches = ids.filter(id => id.toLocaleLowerCase().includes(keyword))
+  const totalPages = Math.max(1, Math.ceil(matches.length / pageSize))
+  const visible = matches.slice(page * pageSize, (page + 1) * pageSize)
+
+  useEffect(() => { list.current?.scrollTo(0, 0) }, [page, query])
+
+  return <ModalBase open onClose={onClose} titleId="provider-model-picker-title" scrollBody className="provider-model-picker">
+    <header>
+      <h2 id="provider-model-picker-title">选择模型</h2>
+      <button type="button" className="icon-button" aria-label="关闭" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+    </header>
+    <div className="provider-model-picker-toolbar">
+      <label className="search-field">
+        <Search size={16} aria-hidden="true" />
+        <input type="search" value={query} aria-label="搜索模型标识" placeholder="搜索模型标识" data-autofocus
+          onChange={event => { setQuery(event.target.value); setPage(0) }} />
+      </label>
+      <label className="field provider-model-picker-kind">
+        <span>模型类型</span>
+        <select value={kind} onChange={event => setKind(event.target.value as ProviderModelKind)}>
+          {Object.entries(MODEL_KIND_LABELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+        </select>
+      </label>
+    </div>
+    <div className="provider-model-picker-list" ref={list} role="group" aria-label="可添加的模型">
+      {visible.map(id => <label className="provider-model-option" key={id}>
+        <input type="checkbox" checked={selected.has(id)} onChange={event => {
+          const checked = event.target.checked
+          setSelected(current => {
+            const next = new Set(current)
+            if (checked) next.add(id)
+            else next.delete(id)
+            return next
+          })
+        }} />
+        <span>{id}</span>
+      </label>)}
+      {!visible.length && <p className="micro-copy">没有匹配的模型。</p>}
+    </div>
+    {totalPages > 1 && <div className="provider-model-picker-pagination">
+      <button type="button" className="button secondary compact" disabled={page === 0} onClick={() => setPage(page - 1)}>上一页</button>
+      <span>第 {page + 1} / {totalPages} 页</span>
+      <button type="button" className="button secondary compact" disabled={page + 1 === totalPages} onClick={() => setPage(page + 1)}>下一页</button>
+    </div>}
+    <footer className="provider-model-picker-actions">
+      <span role="status">已选 {selected.size} 个模型</span>
+      <button type="button" className="button secondary" onClick={onClose}>取消</button>
+      <button type="button" className="button primary" disabled={!selected.size}
+        onClick={() => onAdd(ids.filter(id => selected.has(id)), kind)}>添加所选模型</button>
+    </footer>
+  </ModalBase>
 }

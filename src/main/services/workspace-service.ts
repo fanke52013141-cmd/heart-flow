@@ -204,7 +204,7 @@ export class WorkspaceService {
     await copyFile(join(backup.path, 'moliu.db'), sanitized, constants.COPYFILE_EXCL)
     const portable = new DatabaseSync(sanitized)
     try {
-      portable.exec('PRAGMA secure_delete=ON; BEGIN; DELETE FROM provider_secrets; DELETE FROM search_service_secrets; DELETE FROM publish_channel_secrets; DELETE FROM weibo_sessions; DELETE FROM wechat_asset_uploads; DELETE FROM channel_verification; UPDATE providers SET last_test_status=NULL,last_test_at=NULL; COMMIT;')
+      portable.exec(`PRAGMA secure_delete=ON; BEGIN; DELETE FROM app_settings WHERE key = 'tophub:encrypted-key'; DELETE FROM provider_secrets; DELETE FROM search_service_secrets; DELETE FROM publish_channel_secrets; DELETE FROM weibo_sessions; DELETE FROM wechat_asset_uploads; DELETE FROM channel_verification; UPDATE providers SET last_test_status=NULL,last_test_at=NULL; COMMIT;`)
       portable.exec('PRAGMA wal_checkpoint(TRUNCATE); VACUUM; PRAGMA wal_checkpoint(TRUNCATE)')
     } finally { portable.close() }
     const pending = `${bundle}.partial`

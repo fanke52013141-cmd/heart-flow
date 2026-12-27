@@ -341,6 +341,7 @@ function createMockBridge(): MoliuApi {
       remove: () => void_(),
       test: () => Promise.resolve({ ok: true, latencyMs: 42, model: 'demo-model', message: '演示连接成功' }),
       testDraft: () => Promise.resolve({ latencyMs: 42, model: 'demo-model', message: '演示连接成功' }),
+      listModels: async () => ({ modelIds: ['demo-text', 'demo-image'], latencyMs: 42 }),
       logs: () => emptyArray()
     },
     dreamina: {
@@ -483,6 +484,15 @@ function createMockBridge(): MoliuApi {
         if (index >= 0) demoStyleSamples.splice(index, 1)
         return void_()
       }
+    },
+    topHub: {
+      state: async () => ({ preferences: [], configured: false, directory: { boards: [], nextPage: 1 }, sources: [], snapshots: [] }),
+      saveKey: async () => { throw Error('请在桌面应用中配置 TopHub') },
+      clearKey: async () => {},
+      syncPage: async () => { throw Error('请在桌面应用中同步目录') },
+      add: async () => { throw Error('请在桌面应用中添加榜单') },
+      remove: async () => {},
+      refreshOne: async () => { throw Error('请在桌面应用中手动刷新榜单') }
     },
     hotspots: {
       bootstrap: (): Promise<HotspotBootstrap> => Promise.resolve(DEMO_HOTSPOT_BOOTSTRAP),
