@@ -718,17 +718,14 @@ input[type="checkbox"], input[type="radio"] {
 }
 .modal-symbol.danger { background: var(--danger-surface); color: var(--danger); }
 .modal-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-sm); margin-top: var(--space-sm); }
-.modal-close { position: absolute; top: 14px; right: 14px; }
-.confirm-dialog.modal { width: min(480px, 100%); padding: 24px; gap: 12px; border-radius: 12px; }
-.confirm-dialog h2 { font-size: 16px; padding-right: 24px; }
-.confirm-dialog > p { margin-top: -5px; font-size: 14px; line-height: 1.6; }
-.confirm-dialog .modal-symbol { width: 40px; height: 40px; border-radius: 8px; }
+.confirm-dialog.modal { width: min(480px, 100%); }
+.confirm-dialog h2 { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.confirm-dialog #confirm-message { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
 .confirm-dialog .modal-symbol.danger, .confirm-dialog .button.danger { background: var(--danger-surface-strong); color: var(--danger); }
 .confirm-dialog .button.danger { font-weight: 700; }
 .confirm-dialog .modal-actions .button { min-inline-size: 0; padding-inline: 16px; }
-.confirm-dialog .confirm-suppress { display: flex; align-items: center; gap: 8px; margin-top: -8px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; cursor: pointer; }
+.confirm-dialog .confirm-suppress { display: flex; align-items: center; gap: var(--space-sm); color: var(--text-secondary); font-size: 13px; line-height: 1.5; cursor: pointer; }
 .confirm-dialog .confirm-suppress input { width: 15px; height: 15px; flex-shrink: 0; }
-.confirm-dialog .modal-actions { margin: 17px -24px -24px; padding: 16px 24px; border-top: 1px solid var(--border-subtle); }
 .modal fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-md); }
 
 /* ── 11. Select 组件 ── */

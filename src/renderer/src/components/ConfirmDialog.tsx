@@ -29,14 +29,18 @@ export function ConfirmDialog({
   const [suppress, setSuppress] = useState(false)
   // P1-6: 使用 ModalBase 统一处理 focus trap / Escape / inert 背景
   return (
-    <ModalBase open={open} onClose={onCancel} titleId="confirm-title" describedBy="confirm-message" className="confirm-dialog">
-      <button className="icon-button modal-close" onClick={onCancel} aria-label="关闭">
-        <X size={20} />
-      </button>
-      <span className={`modal-symbol ${danger ? 'danger' : ''}`} aria-hidden="true">
-        <AlertTriangle size={20} />
-      </span>
-      <h2 id="confirm-title">{title}</h2>
+    <ModalBase open={open} onClose={onCancel} titleId="confirm-title" describedBy="confirm-message" className="confirm-dialog" scrollBody>
+      <header>
+        <h2 id="confirm-title">
+          <span className={`modal-symbol ${danger ? 'danger' : ''}`} aria-hidden="true">
+            <AlertTriangle size={18} />
+          </span>
+          {title}
+        </h2>
+        <button className="icon-button" onClick={onCancel} aria-label="关闭">
+          <X size={18} />
+        </button>
+      </header>
       <p id="confirm-message">{message}</p>
       {suppressLabel && onSuppress && (
         <label className="confirm-suppress">

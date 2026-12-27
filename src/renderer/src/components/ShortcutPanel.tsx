@@ -12,7 +12,7 @@ export function ShortcutPanel({ open, onClose }: ShortcutPanelProps): React.JSX.
   const categories = [...new Set(SHORTCUT_LIST.map((s) => s.category))]
 
   return (
-    <ModalBase open={open} onClose={onClose} titleId="shortcut-panel-title" bare className="shortcut-panel-dialog">
+    <ModalBase open={open} onClose={onClose} titleId="shortcut-panel-title" bare scrollBody className="shortcut-panel-dialog">
       <header>
         <div>
           

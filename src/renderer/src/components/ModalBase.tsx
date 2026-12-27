@@ -160,7 +160,9 @@ export function ModalBase({
   const parts = scrollBody ? dialogParts(children) : []
   const last = parts.at(-1)
   const first = parts[0]
-  const framed = scrollBody && isValidElement(first) && (first.type === 'header' || first.type === 'h2') && isValidElement<{ className?: string }>(last) && (last.type === 'footer' || last.props.className?.split(' ').includes('modal-actions'))
+  const framed = scrollBody && isValidElement(first) && (first.type === 'header' || first.type === 'h2')
+  const hasFooter = isValidElement<{ className?: string }>(last) && (last.type === 'footer' || last.props.className?.split(' ').includes('modal-actions'))
+  const toastSlot = <div className="modal-toast-slot" role="region" aria-label="通知" tabIndex={0} />
 
   // v1.1: 使用 createPortal 渲染到 body，避免 ModalBase 设置 main inert 时把对话框自身
   // （如 MaterialsPage 内嵌的 ManualMaterialDialog）一并拦截
@@ -182,7 +184,12 @@ export function ModalBase({
         tabIndex={-1}
         onMouseDown={(event) => event.stopPropagation()}
       >
-        {framed ? <>{isValidElement(first) && first.type === 'header' ? first : <header>{first}</header>}<div className="modal-toast-slot" role="region" aria-label="通知" tabIndex={0} /><div className="modal-scroll-body">{parts.slice(1, -1)}</div>{isValidElement(last) && last.type === 'footer' ? last : <footer>{last}</footer>}</> : <><div className="modal-toast-slot" role="region" aria-label="通知" tabIndex={0} />{children}</>}
+        {framed ? <>
+          {first.type === 'header' ? first : <header>{first}</header>}
+          {toastSlot}
+          <div className="modal-scroll-body">{parts.slice(1, hasFooter ? -1 : undefined)}</div>
+          {hasFooter && (last.type === 'footer' ? last : <footer>{last}</footer>)}
+        </> : <>{toastSlot}{children}</>}
       </section>
     </div>,
     document.body

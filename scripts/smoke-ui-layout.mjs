@@ -106,10 +106,30 @@ try {
     await dialog.locator('.modal-scroll-body').evaluate(el => {el.scrollTop = el.scrollHeight})
     const geometry = await dialog.evaluate(el => {
       const body = el.querySelector('.modal-scroll-body').getBoundingClientRect()
-      const foot = el.querySelector(':scope > footer').getBoundingClientRect()
+      const head = el.querySelector(':scope > header')
+      const foot = el.querySelector(':scope > footer')
+      const close = head.querySelector('.icon-button svg')
+      const actionIcon = foot.querySelector('.button > svg')
+      const footerBounds = foot.getBoundingClientRect()
       const box = el.getBoundingClientRect()
-      return {bodyBottom:body.bottom, footerTop:foot.top, footerBottom:foot.bottom, dialogBottom:box.bottom, viewport:innerHeight}
+      return {
+        bodyBottom: body.bottom,
+        footerTop: footerBounds.top,
+        footerBottom: footerBounds.bottom,
+        dialogBottom: box.bottom,
+        viewport: innerHeight,
+        headerPadding: getComputedStyle(head).paddingBlockStart,
+        footerPadding: getComputedStyle(foot).paddingBlockStart,
+        titleSize: getComputedStyle(head.querySelector('h2')).fontSize,
+        closeSize: close?.getBoundingClientRect().width,
+        actionTextSize: actionIcon ? parseFloat(getComputedStyle(actionIcon.parentElement).fontSize) : undefined,
+        actionIconSize: actionIcon?.getBoundingClientRect().width
+      }
     })
+    assert.equal(geometry.headerPadding, '4px', `${route}: compact header spacing`)
+    assert.equal(geometry.footerPadding, '4px', `${route}: compact footer spacing`)
+    if (geometry.closeSize) assert.equal(geometry.closeSize, parseFloat(geometry.titleSize), `${route}: close icon follows title size`)
+    assert.equal(geometry.actionIconSize, geometry.actionTextSize, `${route}: action icon follows its label size`)
     assert.ok(geometry.bodyBottom <= geometry.footerTop + 1, `${route}: body must end above actions`)
     assert.ok(geometry.footerBottom <= geometry.dialogBottom && geometry.dialogBottom <= geometry.viewport, `${route}: actions remain inside viewport`)
     await page.screenshot({animations: 'disabled', path:resolve(evidence,`${route}-dialog-bottom.png`)})
@@ -267,13 +287,23 @@ try {
   await hotImport.getByRole('button',{name:'取消',exact:true}).click()
   if (!(await hotspotMenu.evaluate(el => el.open))) await hotspotMenu.locator('summary').click()
   await page.getByRole('button',{name:'平台设置',exact:true}).click()
-  const sourceDialog=page.getByRole('dialog',{name:'管理热榜平台'})
+  const sourceDialog=page.getByRole('dialog',{name:'平台设置'})
   await sourceDialog.locator('.source-manager-list article').first().waitFor()
   await sourceDialog.locator('.source-manager-list').evaluate(el=>{el.scrollTop=el.scrollHeight})
   const sourceBounds=await sourceDialog.evaluate(el=>{const box=el.getBoundingClientRect();const head=el.querySelector('header').getBoundingClientRect();const list=el.querySelector('.source-manager-list').getBoundingClientRect();const foot=el.querySelector('footer').getBoundingClientRect();return {top:box.top,bottom:box.bottom,headBottom:head.bottom,listTop:list.top,listBottom:list.bottom,footerTop:foot.top,footerBottom:foot.bottom,height:innerHeight}})
   assert.ok(sourceBounds.top>=0 && sourceBounds.bottom<=sourceBounds.height && sourceBounds.headBottom<=sourceBounds.listTop+1 && sourceBounds.listBottom<=sourceBounds.footerTop+1, `Platform manager controls fit: ${JSON.stringify(sourceBounds)}`)
   await page.screenshot({animations:'disabled',path:resolve(evidence,'hotspot-platform-bottom-960.png')})
   await sourceDialog.getByRole('button',{name:'取消',exact:true}).click()
+  if (!(await hotspotMenu.evaluate(el => el.open))) await hotspotMenu.locator('summary').click()
+  await hotspotMenu.getByRole('button', {name:'从 TopHub 添加', exact:true}).click()
+  const topHubDialog = page.getByRole('dialog', {name:'从 TopHub 添加'})
+  const topHubHeader = await topHubDialog.locator(':scope > header').evaluate(el => ({
+    height: el.getBoundingClientRect().height,
+    iconSize: el.querySelector('.tophub-picker-mark svg').getBoundingClientRect().width
+  }))
+  assert.ok(topHubHeader.height <= 35, 'TopHub header fits a single compact row')
+  assert.equal(topHubHeader.iconSize, 18, 'TopHub title icon matches its text size')
+  await topHubDialog.getByRole('button', {name:'关闭 TopHub 榜单'}).click()
   await page.getByRole('button',{name:'智能筛选',exact:true}).first().click()
   const hotspotFilter=page.getByRole('dialog',{name:'配置热点筛选'})
   assert.equal(await hotspotFilter.locator('.modal-scroll-body').count(),1,'Hotspot filter has independent scrolling content')
@@ -421,7 +451,7 @@ try {
             split: other.top < work.bottom ? other.left - work.right : other.top - work.bottom
           }
         })
-        assert.ok(Object.values(home).every(gap => gap >= 0 && gap <= 13), `Compact workbench gaps: ${JSON.stringify(home)}`)
+        assert.ok(Object.values(home).every(gap => gap >= 0 && gap <= 17), `Workbench gaps fit the 16px workspace grid: ${JSON.stringify(home)}`)
         assert.equal(await page.locator('.account-chip').evaluate(el => el.offsetWidth), await page.locator('.account-menu').evaluate(el => el.clientWidth), 'Account name trigger fills the sidebar tool width')
       }
       if (['hotspots', 'topics'].includes(route)) {

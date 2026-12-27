@@ -25,7 +25,7 @@ export function FirstCreationGuide({
   }
 
   return (
-    <ModalBase open={open} onClose={() => finish()} titleId="first-creation-guide-title" className="first-creation-modal" closeOnOverlay>
+    <ModalBase open={open} onClose={() => finish()} titleId="first-creation-guide-title" className="first-creation-modal" closeOnOverlay scrollBody>
       <header className="first-creation-header">
         <span className="first-creation-mark"><Lightbulb size={22} /></span>
         <div><h2 id="first-creation-guide-title">从哪里开始创作？</h2></div>
