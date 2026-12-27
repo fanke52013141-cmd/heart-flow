@@ -1,5 +1,4 @@
 import type { RestoreReceipt } from './pages/DataPage'
-import appIcon from '../../../build/flow-mark.svg'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'
 import type {
@@ -34,7 +33,6 @@ const ProvidersPage = lazy(() => import('./pages/ProvidersPage').then(m => ({ de
 const FrameworksPage = lazy(() => import('./pages/FrameworksPage').then(m => ({ default: m.FrameworksPage })))
 const ArticlesPage = lazy(() => import('./pages/ArticlesPage').then(m => ({ default: m.ArticlesPage })))
 const ReviewsPage = lazy(() => import('./pages/ReviewsPage').then(m => ({ default: m.ReviewsPage })))
-const VisualsPage = lazy(() => import('./pages/VisualsPage').then(m => ({ default: m.VisualsPage })))
 const LayoutsPage = lazy(() => import('./pages/LayoutsPage').then(m => ({ default: m.LayoutsPage })))
 const PublishingPage = lazy(() => import('./pages/DeliveryWorkspace').then(m => ({ default: m.DeliveryWorkspace })))
 const PromptsPage = lazy(() => import('./pages/PromptsPage').then(m => ({ default: m.PromptsPage })))
@@ -52,12 +50,13 @@ const initialBootstrap: AppBootstrap = {
 }
 
 // 合法路由来自 shared/creation-flow 的单一事实来源，不再手写第四份清单
+const appIcon = `${import.meta.env.BASE_URL}assets/ui/heartflow-brand.png`
 const ROUTE_IDS: readonly string[] = ALL_ROUTE_IDS
 
 const DOMAIN_LABELS = GENERATION_DOMAIN_LABELS
 const DOMAIN_ROUTES: Record<string, RouteId> = DOMAIN_ROUTE
 
-const ARTICLE_STAGES: RouteId[] = ['articles', 'reviews', 'visuals', 'layouts', 'publishing']
+const ARTICLE_STAGES: RouteId[] = ['articles', 'reviews', 'layouts', 'publishing']
 
 function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onRestored(receipt: RestoreReceipt): void }): React.JSX.Element {
   useAutoAriaHidden()
@@ -65,6 +64,7 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
   const routerNavigate = useRouterNavigate()
   const route: RouteId = useMemo(() => {
     const pathname = location.pathname.replace(/^\//, '')
+    if (pathname === 'visuals') return 'articles'
     if (pathname === 'platforms') return 'hotspots'
     return ROUTE_IDS.includes(pathname) ? (pathname as RouteId) : 'home'
   }, [location.pathname])
@@ -354,7 +354,6 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
             />
           )}
           {route === 'reviews' && <ReviewsPage compareCandidateId={searchParams.get('compareCandidateId') ?? undefined} providers={data.providers} onNavigate={navigate} focusArticleId={focusArticleId} showToast={showToast} />}
-          {route === 'visuals' && <VisualsPage providers={data.providers} onNavigate={navigate} focusArticleId={focusArticleId} initialMode={searchParams.get('mode') ?? undefined} showToast={showToast} />}
           {route === 'layouts' && <LayoutsPage onNavigate={navigate} focusArticleId={focusArticleId} showToast={showToast}
             initialPlatform={searchParams.get('platform') === 'web' ? 'web' : 'wechat'} />}
           {route === 'publishing' && <PublishingPage view={publishView} onNavigate={navigate} focusArticleId={focusArticleId}

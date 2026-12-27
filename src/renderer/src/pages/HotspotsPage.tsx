@@ -16,7 +16,6 @@ import {
   LoaderCircle,
   MessagesSquare,
   MoreHorizontal,
-  Plus,
   RefreshCw,
   RotateCcw,
   Archive,
@@ -42,7 +41,6 @@ import type {
 import { errorMessage, formatFullDate, MISSING_MODEL_MESSAGE } from '../lib'
 import type { RouteId } from '../components/Layout'
 import { ImportDialog } from '../components/ImportDialog'
-import { ManualHotDialog, type ManualHotInput } from '../components/ManualHotDialog'
 import type { ToastState } from '../components/Toast'
 import { useConfirm } from '../components/useConfirm'
 import { useGenerationStream, isCancelError } from '../hooks/useGenerationStream'
@@ -117,7 +115,7 @@ export function HotspotsPage({
   const [bootError, setBootError] = useState<string>()
   const [refreshingAll, setRefreshingAll] = useState(false)
   const [favorites, setFavorites] = useState<HotFavorite[]>([])
-  const [manualHotOpen, setManualHotOpen] = useState(false)
+  const [sourceManagerQuery, setSourceManagerQuery] = useState('')
   const [hotImportOpen, setHotImportOpen] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   // 用户自定义标签（迁移 v4 起）：预置两项可重命名/删除，可新增
@@ -323,7 +321,7 @@ export function HotspotsPage({
     let disposed = false
     void (async () => {
       try {
-        // 本地收藏不依赖热榜服务；服务离线也能继续手动添加、导入和交接。
+        // 本地收藏不依赖热榜服务，服务离线时仍可导入和交接。
         const savedFavorites = await window.moliu.hotspots.listFavorites(true)
         if (disposed) return
         setFavorites(savedFavorites)
@@ -400,24 +398,6 @@ export function HotspotsPage({
     }
   }
 
-  async function saveManualHot(input: ManualHotInput): Promise<boolean> {
-    const now = new Date().toISOString()
-    const hotItem: HotItem = {
-      id: `manual-${crypto.randomUUID()}`,
-      title: input.title,
-      desc: input.desc,
-      url: input.url,
-      source: 'manual',
-      sourceTitle: input.source || '手动添加',
-      subtitle: '',
-      updateTime: now,
-      hotValue: input.hotValue || undefined,
-      rank: 1,
-      rawJson: JSON.stringify(input)
-    }
-    return addFavorite(hotItem)
-  }
-
   async function removeFavorite(favorite: HotFavorite): Promise<void> {
     try {
       await window.moliu.hotspots.removeFavorite(favorite.id)
@@ -459,6 +439,7 @@ export function HotspotsPage({
   }
 
   function openSourceManager(): void {
+    setSourceManagerQuery('')
     setSourceManagerOrder([...sources])
     setSourceManagerHidden(new Set(hiddenSourceIds))
     setSourceManagerOpen(true)
@@ -627,8 +608,7 @@ export function HotspotsPage({
     })
   }
 
-  const manualEntryDialogs = <>
-    <ManualHotDialog open={manualHotOpen} onClose={() => setManualHotOpen(false)} onSave={saveManualHot} />
+  const hotImportDialog = <>
     <ImportDialog
       open={hotImportOpen}
       kind="hot-item"
@@ -652,11 +632,10 @@ export function HotspotsPage({
         <button className="button primary" onClick={() => window.location.reload()}>
           <RefreshCw size={16} />重新启动
         </button>
-        <button className="button secondary" onClick={() => setManualHotOpen(true)}>手动添加</button>
         <button className="button secondary" onClick={() => setHotImportOpen(true)}>导入热点</button>
         <p className="micro-copy">本地收藏可用，本次可带入 {offlineAdditions.length || activeFavorites.length} 条热点，单次最多 {MAX_TOPIC_FAVORITES} 条。</p>
         <button className="button secondary" onClick={openTopicsFromFavorites}>去选题</button>
-        {manualEntryDialogs}
+        {hotImportDialog}
         {topicSelectionDialog}
         {ConfirmPortal}
       </section>
@@ -677,9 +656,6 @@ export function HotspotsPage({
           <div className="hotspot-hero-actions">
             <button className="button secondary" onClick={() => openFilterDialog('wall')}>
               <Funnel aria-hidden="true" size={16} />智能筛选
-            </button>
-            <button className="button secondary" onClick={() => setManualHotOpen(true)}>
-              <Plus size={16} />手动添加
             </button>
             <details className="hotspot-page-actions" onBlur={(event) => { const next = event.relatedTarget as HTMLElement | null; if (next && !event.currentTarget.contains(next)) event.currentTarget.open = false }} onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() } }}>
               <summary className="button secondary" aria-label="更多热点操作"><MoreHorizontal size={16} /></summary>
@@ -995,8 +971,11 @@ export function HotspotsPage({
                 <X size={20} />
               </button>
             </header>
+            <label className="search-field source-manager-search"><Search size={16} aria-hidden="true" /><input aria-label="搜索平台" placeholder="搜索平台" value={sourceManagerQuery} onChange={event => setSourceManagerQuery(event.target.value)} /></label>
             <div className="source-manager-list">
+              {!sourceManagerOrder.some(source => source.displayName.toLowerCase().includes(sourceManagerQuery.trim().toLowerCase())) && <p className="micro-copy">没有匹配的平台</p>}
               {sourceManagerOrder.map((source, index) => {
+                if (!source.displayName.toLowerCase().includes(sourceManagerQuery.trim().toLowerCase())) return null
                 const visible = !sourceManagerHidden.has(source.id)
                 return (
                   <article
@@ -1017,7 +996,8 @@ export function HotspotsPage({
                       className="icon-button source-drag-handle"
                       aria-label={'调整' + source.displayName + '顺序'}
                       title="拖动调整顺序，也可用方向键"
-                      draggable
+                      draggable={!sourceManagerQuery.trim()}
+                      disabled={Boolean(sourceManagerQuery.trim())}
                       onDragStart={event => {
                         event.dataTransfer.effectAllowed = 'move'
                         event.dataTransfer.setData('text/plain', source.id)
@@ -1173,7 +1153,6 @@ export function HotspotsPage({
 
             <fieldset className="filter-item-picker" disabled={filtering}>
               <legend>选择热点</legend>
-              <p className="micro-copy">仅发送所选热点的标题、来源、摘要等信息，不读取链接正文。缺项可补评或手动收藏。</p>
               {selectableFilterItems.map(item => {
                 const key = hotItemKey(item)
                 return <label key={key}>
@@ -1194,10 +1173,7 @@ export function HotspotsPage({
 
             <footer>
               <span className="hotspot-filter-count" role="status">
-                {filterCandidates.length > HOTSPOT_FILTER_MAX_ITEMS ? `单次最多筛选 ${HOTSPOT_FILTER_MAX_ITEMS} 条`
-                  : filterCandidates.length > 0
-                    ? `已选 ${filterCandidates.length} 条，计划 ${Math.ceil(filterCandidates.length / HOTSPOT_FILTER_BATCH_SIZE)} 组请求${filtering ? '，正在筛选…' : ''}`
-                    : '请先选择热点'}
+                {filterCandidates.length > HOTSPOT_FILTER_MAX_ITEMS && `单次最多筛选 ${HOTSPOT_FILTER_MAX_ITEMS} 条`}
               </span>
               {filtering ? (
                 <button className="button danger" onClick={stream.cancel}>
@@ -1221,7 +1197,7 @@ export function HotspotsPage({
       )}
       {topicSelectionDialog}
       {ConfirmPortal}
-      {manualEntryDialogs}
+      {hotImportDialog}
     </div>
   )
 }

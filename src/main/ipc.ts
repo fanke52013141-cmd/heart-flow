@@ -4,7 +4,6 @@ import { intentNames, scopes as preferenceScopes, stages as preferenceStages } f
 import { writingGenres } from '../shared/writing-genres.js'
 import { makeSnapshot, selectedSkills } from './services/editorial-context-builder.js'
 import { WRITING_SKILLS_SETTING, writingSkillInput } from './repositories/settings-catalog.js'
-import { registerVisualStudioIpc } from './ipc-visual-studio.js'
 import { addManualReviewProblem } from './services/manual-review-problem.js'
 import { buildMaterialContext, contextBudget, fitOutput } from './services/material-context.js'
 import { app, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
@@ -254,8 +253,6 @@ export function registerIpc(container: AppContainer): void {
     titleDigestService,
     urlMaterials,
     contentImport,
-    visualStudio,
-    visualStudioQueue
   } = container.services
 
   /**
@@ -339,7 +336,6 @@ export function registerIpc(container: AppContainer): void {
     return database.getUsageLedger(days)
   })
 
-  registerVisualStudioIpc(database, visualAssets, visualStudio, visualStudioQueue)
 
   // ===== 生成任务：互斥、取消与历史台账 =====
   handle('generation:cancel', (_event, domain: string) => ({ cancelled: taskRunner.cancel({ domain: domain as GenerationDomain }) }))
@@ -474,7 +470,7 @@ export function registerIpc(container: AppContainer): void {
     return updated
   })
 
-  handle('prompts:list', () => database.listPromptDefs().map((item) => ({ ...item, protocol: getBuiltinPromptProtocol(item.key) })))
+  handle('prompts:list', () => database.listPromptDefs().filter(item => !item.key.startsWith('visual-studio.')).map((item) => ({ ...item, protocol: getBuiltinPromptProtocol(item.key) })))
   handle('prompts:list-versions', (_event, key: string) => {
     const trimmed = typeof key === 'string' ? key.trim() : ''
     if (!trimmed) throw new Error('缺少提示词 key')

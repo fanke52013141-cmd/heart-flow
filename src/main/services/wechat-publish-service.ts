@@ -461,7 +461,7 @@ export class WechatPublishService {
         const src = match[1]
         if (/^data:image\//i.test(src)) return false
         return !/^https?:\/\/mmbiz\.(?:qpic|qlogo)\.cn\//i.test(src)
-      })) throw new Error('含外部图片（非微信图床链接），请先在配图工作台导入，或选择「复制正文，手动插图」')
+      })) throw new Error('含外部图片（非微信图床链接），请先在正文的「图片与导出」中导入，或选择「复制正文，手动插图」')
       if (this.database.getArticle(article.id)?.currentVersionId !== layout.articleVersionId) throw new Error('上传期间正文已变化，请重新排版')
       this.database.workflow.assertSaved(article.id)
       return { html, text: layout.plainText, imageCount: names.length }
@@ -480,7 +480,7 @@ export class WechatPublishService {
       if (html.includes('moliu-asset:')) throw new Error('正文仍有未处理的本地图片')
       // 草稿 API 通道：data-URI 图不会被微信服务端转存，发出去图片会静默消失，
       // 必须明确拒绝并把出路告诉用户（复制通道可放行，见 prepareClipboard）
-      if (/<img\b[^>]*\bsrc=["']data:image\//i.test(html)) throw new Error('正文含内嵌（base64）图片，草稿接口会静默丢弃它们。请改用「复制图文」通道，或先在配图工作台导入为素材')
+      if (/<img\b[^>]*\bsrc=["']data:image\//i.test(html)) throw new Error('正文含内嵌（base64）图片，草稿接口会静默丢弃它们。请改用「复制图文」通道，或从正文的「图片与导出」导入本地图片')
       const check = await this.preflight(snapshot.input)
       if (!check.ready) throw new Error(check.issues.join('；'))
       const token = await this.token()

@@ -1236,17 +1236,20 @@ export class ContentImportService {
     return { created, failed, source: batch.source, ...(retryIndexes.length ? { retryIndexes } : {}) }
   }
 
-  async export(input: { kind: ContentImportKind; format: 'json' | 'markdown'; ids?: string[] }): Promise<LocalFileResult> {
+  async export(input: { kind: ContentImportKind; format: 'json' | 'markdown' | 'text'; ids?: string[]; accountId?: string }): Promise<LocalFileResult> {
+    if (input.kind !== 'topic' && (input.format === 'text' || input.accountId)) throw new Error('该导出方式仅适用于选题')
     const ids = input.ids ? new Set(input.ids) : undefined
     let fileName: string
     let content: string
     if (input.kind === 'topic') {
-      const topics = this.database.listTopics().filter((topic) => !ids || ids.has(topic.id))
+      const topics = this.database.listTopics().filter(topic => (!ids || ids.has(topic.id)) && (!input.accountId || topic.accountIds.includes(input.accountId)))
       if (!topics.length) throw new Error('没有可导出的选题')
       fileName = '心流选题'
       content = input.format === 'json'
         ? JSON.stringify({ schemaVersion: 1, kind: 'topic', exportedAt: new Date().toISOString(), topics: topics.map((topic) => ({ id: topic.id, title: topic.fields['选题主题'] || topic.seedKeyword, seedKeyword: topic.seedKeyword, status: topic.status, fields: topic.fields })) }, null, 2)
-        : topics.map((topic) => `- ${topic.fields['选题主题'] || topic.seedKeyword}${topic.fields['核心观点'] ? `：${topic.fields['核心观点']}` : ''}`).join('\n')
+        : input.format === 'text'
+          ? topics.map(topic => Object.entries(topic.fields).filter(([, value]) => value.trim()).map(([name, value]) => name + '：' + value).join('\r\n') || topic.seedKeyword).join('\r\n\r\n————————\r\n\r\n')
+          : topics.map((topic) => `- ${topic.fields['选题主题'] || topic.seedKeyword}${topic.fields['核心观点'] ? `：${topic.fields['核心观点']}` : ''}`).join('\n')
     } else if (input.kind === 'framework') {
       const frameworks = this.database.listFrameworks().filter((framework) => !ids || ids.has(framework.id))
       if (!frameworks.length) throw new Error('没有可导出的框架')
@@ -1270,10 +1273,11 @@ export class ContentImportService {
       throw new Error(`暂不支持导出${KIND_LABEL[input.kind]}`)
     }
     const { dialog } = await import('electron')
+    const extension = input.format === 'json' ? 'json' : input.format === 'text' ? 'txt' : 'md'
     const result = await dialog.showSaveDialog({
       title: `导出${KIND_LABEL[input.kind]}`,
-      defaultPath: `${fileName}.${input.format === 'json' ? 'json' : 'md'}`,
-      filters: [{ name: input.format === 'json' ? 'JSON' : 'Markdown', extensions: [input.format === 'json' ? 'json' : 'md'] }]
+      defaultPath: `${fileName}.${extension}`,
+      filters: [{ name: input.format === 'json' ? 'JSON' : input.format === 'text' ? 'TXT' : 'Markdown', extensions: [extension] }]
     })
     if (result.canceled || !result.filePath) return { path: null }
     await writeFile(result.filePath, content, 'utf8')

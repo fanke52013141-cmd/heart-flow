@@ -47,9 +47,11 @@ function broadcast(channel: string, payload: unknown): void {
   }
 }
 
-if (process.env.MOLIU_USER_DATA_DIR) {
-  app.setPath('userData', process.env.MOLIU_USER_DATA_DIR)
-}
+// 保留源码版与安装版各自已有的数据路径。
+const userDataDir = process.env.MOLIU_USER_DATA_DIR || app.getPath('userData')
+app.setPath('userData', userDataDir)
+app.setName('心流')
+if (process.platform === 'win32') app.setAppUserModelId('com.moliu.desktop')
 
 // 在 app.whenReady 前即配置主进程日志并注册进程级异常兜底（Req 17.1–17.3）：
 // 写入 <userData>/logs/main.log 并保持进程不退出；若异常可归属到正在运行的任务，则将其标为 failed 并释放锁。

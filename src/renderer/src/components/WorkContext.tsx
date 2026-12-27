@@ -14,7 +14,7 @@ export const DOMAIN_ROUTE: Record<GenerationDomain, RouteId> = {
   frameworks: 'frameworks',
   articles: 'articles',
   reviews: 'reviews',
-  visuals: 'visuals',
+  visuals: 'articles',
   layouts: 'layouts'
 }
 

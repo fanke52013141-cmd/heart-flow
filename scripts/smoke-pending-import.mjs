@@ -7,7 +7,6 @@ import { electron } from './lib/electron-test.mjs'
 const directory = await mkdtemp(join(tmpdir(), 'moliu-pending-import-'))
 const cases = [
   { stage: 'review', page: '内容评审', field: '评审意见 JSON', material: JSON.stringify({ problems: [{ issue: '核对出处', position: '第一段' }] }), title: '独立评审' },
-  { stage: 'visual-plan', page: '智能配图', field: '配图方案 JSON', material: JSON.stringify({ cover: { prompt: '手绘书桌' } }), title: '独立配图' },
   { stage: 'publish-form', page: '发布管理', field: '发布字段 JSON', material: JSON.stringify({ publishTitle: '对外发布标题', digest: '发布摘要' }), title: '独立交付' }
 ]
 process.env.MOLIU_SMOKE_BACKGROUND = '1'
@@ -109,7 +108,7 @@ try {
       await open(page, item, true)
       await dialog.locator('select option:checked[value="' + layout.id + '"]').waitFor({ state: 'attached' })
     }
-    const applyLabel = { review: '应用评审意见', 'visual-plan': '应用配图方案', 'publish-form': '应用发布字段' }[item.stage]
+    const applyLabel = { review: '应用评审意见', 'publish-form': '应用发布字段' }[item.stage]
     await dialog.getByRole('button', { name: applyLabel, exact: true }).click()
     await page.getByText('材料已办理，可在当前环节继续使用。').waitFor({ timeout: 10000 })
     const result = await page.evaluate(async ({ title, stage }) => {
@@ -118,7 +117,7 @@ try {
       const layouts = await window.moliu.layouts.list(article.id)
       const form = stage === 'publish-form' ? await window.moliu.publishing.getForm(article.id) : null
       const records = stage === 'review' ? await window.moliu.reviews.listTasks(article.id)
-        : stage === 'visual-plan' ? await window.moliu.visuals.list(article.id) : layouts
+        : layouts
       return {
         matches: records.length, versionMatches: records[0]?.articleVersionId === article.currentVersionId,
         pending: await window.moliu.imports.getPending(stage),

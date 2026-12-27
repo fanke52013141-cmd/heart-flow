@@ -4,8 +4,6 @@ import type { ModelGateway } from '../src/main/gateway/model-gateway.js'
 import type { UnifiedRequest, UnifiedResponse } from '../src/main/gateway/types.js'
 import { ArticleGenerator } from '../src/main/services/article-generator.js'
 import { ReviewService } from '../src/main/services/review-service.js'
-import { VisualStudioService } from '../src/main/services/visual-studio-service.js'
-import type { VisualAssetService } from '../src/main/services/visual-asset-service.js'
 import { createAccountFields } from '../src/shared/domain.js'
 import { makePromptRegistryStub } from './helpers/prompt-registry-stub.js'
 
@@ -38,7 +36,7 @@ function userText(request: UnifiedRequest): string {
   return request.messages.filter((m) => m.role === 'user').map((m) => String(m.content)).join('\n')
 }
 
-describe('Req 18: review & visual pack inject the article owner account context', () => {
+describe('Req 18: review injects the article owner account context', () => {
   it('review injects owner positioning and redlines, excludes style samples and the current-account context', async () => {
     const { db, withAccount } = setup()
     try {
@@ -100,17 +98,4 @@ describe('Req 18: review & visual pack inject the article owner account context'
     }
   })
 
-  it('visual studio uses the article owner account fields when planning', async () => {
-    const { db, withAccount } = setup()
-    try {
-      const { gateway, requests } = fakeGateway('{"reasoning":"","pictures":[]}')
-      const studio = new VisualStudioService(db, gateway, {} as VisualAssetService, '')
-      await studio.plan({ articleId: withAccount.id, providerId: 'p1', model: 'm1', count: 0, cover: false, header: false, density: 'standard', maxInline: 8 })
-      expect(requests).toHaveLength(1)
-      const text = userText(requests[0])
-      expect(text).toContain('文章所属账号')
-      expect(text).not.toContain('当前界面账号')
-      expect(text).not.toContain('这段样文正文不应被注入')
-    } finally { db.close() }
-  })
 })

@@ -6,12 +6,11 @@ import { diagnosticCorrelation, recordDiagnostic } from './diagnostics.js'
 
 type RegisterHandler = (channel: string, listener: (event: IpcMainInvokeEvent, ...args: any[]) => unknown) => void
 
-const kind = z.enum(['account', 'hot-item', 'topic', 'framework', 'article', 'review', 'visual-plan', 'publish-form', 'prompt'])
+const kind = z.enum(['account', 'hot-item', 'topic', 'framework', 'article', 'review', 'publish-form', 'prompt'])
 const format = z.enum(['json', 'markdown', 'csv', 'docx', 'text'])
 const id = z.string().uuid()
-const pendingStage = z.enum(['review', 'visual-plan', 'publish-form'])
+const pendingStage = z.enum(['review', 'publish-form'])
 const associations = z.object({
-  visualStudio: z.boolean().optional(),
   accountId: id.optional(),
   accountIds: z.array(id).max(500).optional(),
   topicId: id.optional(),
@@ -117,7 +116,8 @@ export function registerImportsIpc(handle: RegisterHandler, service: ContentImpo
   handle('imports:download-template', (_event, raw: unknown) => service.downloadTemplate(z.object({ kind }).parse(raw).kind))
   handle('imports:export', (_event, raw: unknown) => service.export(z.object({
     kind,
-    format: z.enum(['json', 'markdown']),
+    format: z.enum(['json', 'markdown', 'text']),
+    accountId: z.uuid().optional(),
     ids: z.array(z.string().trim().min(1).max(100)).max(500).optional()
   }).parse(raw)))
 }

@@ -5,13 +5,12 @@ import {
   BookmarkCheck,
   ChevronDown,
   ChevronUp,
+  Bookmark,
+  Download,
   FileUp,
   FolderHeart,
-  LibraryBig,
   Link2,
   LoaderCircle,
-  Lock,
-  LockOpen,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -40,10 +39,8 @@ import { Segmented } from '../components/Segmented'
 import { VirtualList } from '../components/VirtualList'
 import { StreamingPreview } from '../components/StreamingPreview'
 import { PageHeader } from '../components/PageHeader'
-import { ExportMenu } from '../components/ExportMenu'
 import { ImportDialog } from '../components/ImportDialog'
 import { ManualTopicDialog } from '../components/ManualTopicDialog'
-import { SourceBadge } from '../components/SourceBadge'
 import { useGenerationStream, isCancelError } from '../hooks/useGenerationStream'
 import {
   filterTopicList, ideaAlreadySaved, LEGACY_TOPIC_SEED, MAX_TOPIC_ACCOUNTS, MAX_TOPIC_FAVORITES, MAX_TOPIC_SEEDS,
@@ -167,24 +164,16 @@ export function TopicsPage({
   const displayedTopics = filterTopicList(topics, view === 'library', accountFilter === 'current', currentAccountId, listQuery)
   const selectedAccounts = lockedAccounts.filter(account => accountIds.has(account.id))
 
-  async function exportTopics(format: 'json' | 'markdown', all = false): Promise<void> {
-    const rows = all ? topics : displayedTopics
-    if (!rows.length) return showToast({ type: 'info', message: '还没有可导出的选题' })
-    if (all) {
-      const accountNames = [...new Set(rows.flatMap((topic) => topic.accountIds.length
-        ? topic.accountIds.map((id) => accounts.find((account) => account.id === id)?.name || '已删除账号')
-        : ['通用创作']))]
-      if (!(await confirm({
-        title: `导出全部 ${rows.length} 条选题？`,
-        message: `将忽略当前筛选，包含草稿及选题库。范围：${accountNames.join('、')}。`,
-        confirmLabel: '导出全部'
-      }))) return
-    }
+  const exportAccountId = accountFilter === 'current' ? currentAccountId : undefined
+  const exportCount = accountFilter === 'current' && !exportAccountId ? 0 : topics.filter(topic => !exportAccountId || topic.accountIds.includes(exportAccountId)).length
+
+  async function exportTopics(): Promise<void> {
+    if (!exportCount) return
     setExporting(true)
     try {
-      const result = await window.moliu.imports.export({ kind: 'topic', format, ids: rows.map((topic) => topic.id) })
+      const result = await window.moliu.imports.export({ kind: 'topic', format: 'text', accountId: exportAccountId })
       showToast(result.path
-        ? { type: 'success', message: `已导出 ${rows.length} 条选题到 ${result.path}` }
+        ? { type: 'success', message: `已导出 ${exportCount} 条选题到 ${result.path}` }
         : { type: 'info', message: '已取消导出' })
     } catch (error) {
       showToast({ type: 'error', message: errorMessage(error) })
@@ -316,18 +305,6 @@ export function TopicsPage({
     }
   }
 
-  async function toggleLocked(topic: Topic): Promise<boolean> {
-    try {
-      await window.moliu.topics.setLocked(topic.id, topic.status !== 'locked')
-      await refresh()
-      showToast({ type: 'success', message: topic.status === 'locked' ? '已解锁为草稿' : '已锁定为创作基线' })
-      return true
-    } catch (error) {
-      showToast({ type: 'error', message: errorMessage(error) })
-      return false
-    }
-  }
-
   async function remove(topic: Topic): Promise<void> {
     if (!(await confirm({ title: '删除这个选题？', message: `「${topic.fields['选题主题'] || '未命名选题'}」将被删除。`, danger: true, confirmLabel: '确认' }))) return
     try {
@@ -350,8 +327,7 @@ export function TopicsPage({
             <summary className="button secondary" aria-label="更多选题操作"><MoreHorizontal size={16} /></summary>
             <div>
               <button className="button ghost compact" disabled={invalidAccounts} onClick={() => setImportOpen(true)}><FileUp size={16} />导入</button>
-              <ExportMenu label={`导出当前 ${displayedTopics.length} 条`} disabled={exporting || !displayedTopics.length} onExport={(format) => void exportTopics(format)} />
-              <ExportMenu label="导出全部账号…" disabled={exporting || !topics.length} onExport={(format) => void exportTopics(format, true)} />
+              <button className="button ghost compact" disabled={exporting || !exportCount} onClick={() => void exportTopics()}><Download size={16} />导出选题（TXT）</button>
               <button className="button ghost compact" onClick={() => setSchemaOpen(true)}>配置选题字段</button>
             </div>
           </details>
@@ -570,7 +546,7 @@ export function TopicsPage({
                   onNavigate={onNavigate}
                   onEdit={setEditing}
                   onToggleLibrary={() => void toggleLibrary(topic)}
-                  onToggleLocked={() => toggleLocked(topic)}
+
                   onRemove={() => void remove(topic)}
                   onOpenMaterials={() => {
                     localStorage.setItem('moliu:material-related-topic-id', topic.id)
@@ -633,7 +609,7 @@ function TopicCard({
   onNavigate,
   onEdit,
   onToggleLibrary,
-  onToggleLocked,
+
   onRemove,
   onOpenMaterials
 }: {
@@ -642,7 +618,7 @@ function TopicCard({
   onNavigate(route: RouteId, params?: Record<string, string>): void
   onEdit(topic: Topic): void
   onToggleLibrary(): void
-  onToggleLocked(): Promise<boolean>
+
   onRemove(): void
   onOpenMaterials(): void
 }): React.JSX.Element {
@@ -652,18 +628,13 @@ function TopicCard({
     return [...known, ...Object.keys(topic.fields).filter((name) => !known.includes(name))]
   }, [schema, topic.fields])
   const titleField = topic.fields['选题主题'] ? '选题主题' : Object.keys(topic.fields)[0]
-  const detailFields = orderedFields.filter((name) => name !== titleField && topic.fields[name]?.trim())
+  const detailFields = [titleField, ...orderedFields.filter(name => name !== titleField)].filter((name) => name && topic.fields[name]?.trim())
   const visibleFields = expanded ? detailFields : detailFields.slice(0, 4)
   const draftReference = topic.references.find((reference) => reference.sourceStatusSnapshot === 'draft')
   return (
     <article className="topic-card">
       <header>
         <div className="topic-card-badges">
-          <span className={`badge topic-status ${topic.status === 'locked' ? 'success' : 'neutral'}`}>
-            {topic.status === 'locked' ? <Lock size={16} /> : <LockOpen size={16} />}
-            {topic.status === 'locked' ? '已锁定' : '草稿'}
-          </span>
-          {topic.isInLibrary && <span className="badge primary"><BookmarkCheck size={16} />已入库</span>}
           {topic.assessment && (
             <span
               className="badge neutral topic-assessment"
@@ -676,23 +647,16 @@ function TopicCard({
         </div>
         <div className="topic-card-actions">
           <button className="icon-button" title="编辑" aria-label="编辑" onClick={() => onEdit(topic)}><Pencil size={16} /></button>
-          <button className="icon-button" title={topic.isInLibrary ? '移出选题库' : '加入选题库'} aria-label={topic.isInLibrary ? '移出选题库' : '加入选题库'} onClick={onToggleLibrary}>
-            {topic.isInLibrary ? <BookmarkCheck size={16} /> : <LibraryBig size={16} />}
-          </button>
-          <button className="icon-button" title={topic.status === 'locked' ? '解锁编辑' : '锁定选题'} aria-label={topic.status === 'locked' ? '解锁编辑' : '锁定选题'} onClick={onToggleLocked}>
-            {topic.status === 'locked' ? <LockOpen size={16} /> : <Lock size={16} />}
+          <button className="icon-button topic-library-toggle" aria-pressed={Boolean(topic.isInLibrary)} title={topic.isInLibrary ? '移出选题库' : '加入选题库'} aria-label={topic.isInLibrary ? '移出选题库' : '加入选题库'} onClick={onToggleLibrary}>
+            {topic.isInLibrary ? <BookmarkCheck size={16} /> : <Bookmark size={16} />}
           </button>
           <button className="icon-button" title="搜集素材" aria-label="搜集素材" onClick={onOpenMaterials}><FolderHeart size={16} /></button>
           <button className="icon-button danger" title="删除" aria-label="删除" onClick={onRemove}><Trash2 size={16} /></button>
         </div>
       </header>
-      <div className="topic-card-title">
-        <span>TOPIC · V{topic.versionCount}</span>
-        <h3>{topic.fields['选题主题'] || Object.values(topic.fields)[0] || '未命名选题'}</h3>
-      </div>
       {visibleFields.length > 0 && <dl className="topic-fields">
         {visibleFields.map((name) => (
-          <div key={name} className={name === '选题主题' ? 'topic-primary-field' : ''}>
+          <div key={name} >
             <dt>{name}</dt><dd>{topic.fields[name]}</dd>
           </div>
         ))}
@@ -704,12 +668,10 @@ function TopicCard({
         </button>
       )}
       <footer title={`关键词：${topic.seedKeyword}${!topic.importSource ? ` · ${topic.providerId ? `${topic.model || 'AI'} 生成` : '手动创建'}` : ''}`}>
-        <SourceBadge source={topic.importSource} />
-        {!topic.importSource && <span className="topic-card-meta-detail">{topic.providerId ? `${topic.model || 'AI'} 生成` : '手动创建'}</span>}
         <span className="topic-card-meta-detail">关键词：{topic.seedKeyword}</span>
         {topic.relatedHotIds.length > 0 && <span><Link2 size={16} />{topic.relatedHotIds.length} 条热点引用</span>}
         <span>{formatDate(topic.updatedAt)}</span>
-        {topic.status === 'locked' ? <button className="button secondary compact topic-next-step" onClick={() => onNavigate('frameworks', { topicId: topic.id })}>生成框架 →</button> : <button className="button secondary compact topic-next-step" aria-label="锁定并生成框架" title="锁定选题后生成框架" onClick={() => { void (async () => { if (await onToggleLocked()) onNavigate('frameworks', { topicId: topic.id }) })() }}>生成框架 →</button>}
+        <button className="button secondary compact topic-next-step" onClick={() => onNavigate('frameworks', { topicId: topic.id })}>生成框架 →</button>
       </footer>
     </article>
   )
@@ -823,7 +785,7 @@ function TopicEditor({
   }
   return (
     <ModalBase open onClose={onClose} titleId="topic-editor-title" bare scrollBody className="topic-editor-dialog">
-        <header><div><h2 id="topic-editor-title">打磨选题草稿</h2></div><button className="icon-button" aria-label="关闭" onClick={onClose}><X size={20} /></button></header>
+        <header><div><h2 id="topic-editor-title">编辑选题</h2></div><button className="icon-button" aria-label="关闭" onClick={onClose}><X size={20} /></button></header>
         <div className="topic-editor-fields">
           {orderTopicDialogFields(Object.keys(fields)).map((name) => (
             <label className={`field ${name === '目标读者' || name === '情绪基调' ? 'topic-editor-half' : ''}`} key={name}><span>{name}</span><textarea name="topicField" autoComplete="off" rows={2} value={fields[name]} onChange={(event) => setFields((current) => ({ ...current, [name]: event.target.value }))} /></label>

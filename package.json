@@ -19,7 +19,6 @@
     "test:frameworks": "npm run build && node scripts/smoke-frameworks.mjs",
     "test:articles": "npm run build && node scripts/smoke-articles.mjs",
     "test:reviews": "npm run build && node scripts/smoke-reviews.mjs",
-    "test:visuals": "npm run build && node scripts/smoke-visuals.mjs",
     "test:layouts": "npm run build && node scripts/smoke-layouts.mjs",
     "test:account-layouts": "npm run build && node scripts/smoke-account-layouts.mjs",
     "test:publishing": "npm run build && node scripts/smoke-publishing.mjs",
@@ -34,11 +33,11 @@
     "test:smokes:nonpublish": "npm run build && node scripts/run-all-smokes.mjs --nonpublish",
     "test:live": "node scripts/live-provider-smoke.mjs",
     "test:live-configured": "node scripts/live-configured-services.mjs",
+    "shortcuts:win": "electron scripts/install-windows-shortcuts.cjs",
     "package:win": "npm run build && node node_modules/electron-builder/out/cli/cli.js --win --x64",
     "postinstall": "node node_modules/electron/install.js",
     "test:optimization": "npm run build && node scripts/smoke-optimization.mjs",
-    "test:workflow": "npm run build && node scripts/smoke-workflow.mjs",
-    "test:visual-studio": "npm run build && node scripts/smoke-visual-studio.mjs"
+    "test:workflow": "npm run build && node scripts/smoke-workflow.mjs"
   },
   "dependencies": {
     "@hono/node-server": "2.0.12",
@@ -107,7 +106,9 @@
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "心流"
     }
   }
 }

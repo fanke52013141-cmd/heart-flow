@@ -35,7 +35,7 @@ import {
   type GenerateAccountResult,
   type WizardAnswer
 } from '../../../shared/contracts'
-import { DEFAULT_STYLE_SAMPLE_CHAR_BUDGET, serializeAccountXml } from '../../../shared/domain'
+import { DEFAULT_STYLE_SAMPLE_CHAR_BUDGET, validateAccountFields, serializeAccountXml } from '../../../shared/domain'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import type { RouteId } from '../components/Layout'
 import { ImportDialog } from '../components/ImportDialog'
@@ -240,7 +240,7 @@ function AccountList({
               />
             </label>
           </div>
-          <div className="account-directory-count"><span>全部账号</span><span>{filtered.length} 个</span></div>
+          <div className="account-directory-count"><span>全部账号</span></div>
           <div className="account-card-grid">
             <div className="account-cards">
               {filtered.map(account => (
@@ -249,10 +249,9 @@ function AccountList({
                   className={`account-card ${account.id === selectedId ? 'selected' : ''}`}
                   aria-current={account.id === selectedId ? true : undefined}
                 >
-                  <button type="button" className="account-card-select" onClick={() => onOpen(account.id)} aria-label={`查看 ${account.name}`}>
+                  <button type="button" className="account-card-select" onClick={() => onOpen(account.id)} aria-label={`查看 ${account.name}`} aria-description={account.isCurrent ? "当前账号" : undefined}>
                   <div className="account-card-head">
-                    <h3><AccountName name={account.name} /></h3>
-                    {account.isCurrent && <span className="account-current-label">当前使用</span>}
+                    <h3>{account.isCurrent && <span className="account-active-dot" title="当前账号" />}<AccountName name={account.name} /></h3>
                   </div>
                   <time dateTime={account.updatedAt}>{formatFullDate(account.updatedAt)}</time>
                   </button>
@@ -474,7 +473,7 @@ function AccountWizard({
     <div className="page wizard-page">
       <PageHeader
         title="账号定位"
-        leading={<PageBackButton label="返回账号列表" disabled={saving || (generating && baseline?.pending)} onClick={onCancel} />}
+        leading={<PageBackButton label="返回" disabled={saving || (generating && baseline?.pending)} onClick={onCancel} />}
         actions={step < 7 || fields.length > 0 ? <>
           {step < 7 ? <>
             <button className="button secondary" disabled={step === 0} onClick={() => setStep((current) => Math.max(0, current - 1))}>
@@ -535,8 +534,7 @@ function AccountWizard({
           {step < 7 && currentQuestion ? (
             <div className="question-card">
               <h3 id="wizard-current-question">
-                <span className="question-number" aria-hidden="true">{String(step + 1).padStart(2, '0')}</span>
-                {currentQuestion.question}
+                {String(step + 1).padStart(2, '0')} {currentQuestion.question}
               </h3>
               {currentQuestion.hint && <p className="question-hint">{currentQuestion.hint}</p>}
               <label className="textarea-field">
@@ -563,7 +561,7 @@ function AccountWizard({
               fields={fields}
               locked={false}
               onChange={setFields}
-              onAdd={() => setFields((current) => [...current, newCustomField()])}
+              onAdd={() => setFields((current) => [...current, newCustomField(current)])}
               onRemove={(id) => setFields((current) => current.filter((field) => field.id !== id))}
             />
             </>
@@ -668,7 +666,7 @@ function AccountEditor({
     const draft = account ? readAccountDraft(localStorage, account) : undefined
     setFields(draft ?? account?.fields ?? [])
     setDirty(Boolean(draft))
-    setEditingLocked(Boolean(draft))
+    setEditingLocked(Boolean(draft) && account?.status === 'locked')
     setStorageFailed(false)
   }, [account])
 
@@ -680,11 +678,22 @@ function AccountEditor({
 
   const loadedAccount = account
   const locked = loadedAccount.status === 'locked' && !editingLocked
-  const viewedVersion = loadedAccount.versions.find(version => version.id === viewVersionId && version.id !== loadedAccount.currentVersionId)
+  const viewedVersion = loadedAccount.versions.find(version => version.id === viewVersionId && (dirty || version.id !== loadedAccount.currentVersionId))
   const visibleFields = viewedVersion?.fields ?? fields
+  const current = loadedAccount.versions.find(item => item.id === loadedAccount.currentVersionId)
+  const errors = validateAccountFields(fields)
+  const versionLabel = viewedVersion ? '查看 V' + viewedVersion.versionNumber + ' · 只读'
+    : current ? 'V' + current.versionNumber + (dirty ? ' · 修改中' : loadedAccount.status === 'locked' ? (editingLocked ? ' · 编辑中' : ' · 已锁定') : ' · 已保存草稿') : '暂无已保存版本'
+  const displayName = visibleFields.find(field => field.name.trim() === '账号名称')?.value.trim() || loadedAccount.name
 
   function updateFields(next: AccountField[]): void {
     setFields(next)
+    if (JSON.stringify(next) === JSON.stringify(loadedAccount.fields)) {
+      localStorage.removeItem(accountDraftKey(loadedAccount.id))
+      setDirty(false)
+      setStorageFailed(false)
+      return
+    }
     setDirty(true)
     try {
       localStorage.setItem(accountDraftKey(loadedAccount.id), JSON.stringify({
@@ -714,6 +723,12 @@ function AccountEditor({
   async function save(status: 'draft' | 'locked' = loadedAccount.status): Promise<void> {
     setSaving(true)
     try {
+      if (!dirty && current && status === 'locked') {
+        await onChanged(await window.moliu.accounts.setLocked(loadedAccount.id, true))
+        setEditingLocked(false)
+        showToast({ type: 'success', message: '当前版本已锁定' })
+        return
+      }
       const updated = await window.moliu.accounts.save({
         id: loadedAccount.id,
         fields,
@@ -755,34 +770,41 @@ function AccountEditor({
   return (
     <div className="page account-editor-page">
       <div className="editor-heading page-intro">
-        {!embedded && <div className="editor-back"><PageBackButton label="返回账号列表" onClick={async () => {
+        {!embedded && <div className="editor-back"><PageBackButton label="返回" onClick={async () => {
           if (layoutDirty && !(await confirm({ title: '离开版式编辑？', message: leaveLayoutMessage, confirmLabel: '返回账号列表' }))) return
           onBack()
         }} /></div>}
         <div className="editor-title">
-          <h1>{loadedAccount.name}</h1>
-          {dirty && <span className="unsaved-dot">{storageFailed ? '暂存失败，请先保存再离开' : '本地暂存 · 未保存版本'}</span>}
+          <h1>{dimension === 'fields' ? displayName : loadedAccount.name}</h1>
+          {dirty && !viewedVersion && <span className="unsaved-dot">{storageFailed ? '暂存失败，请先保存再离开' : '本地暂存 · 未保存版本'}</span>}
         </div>
         <div className="editor-heading-actions">
-          {!isCurrent && (
+          {!isCurrent && !viewedVersion && (
             <button className="button secondary" disabled={saving} onClick={() => void setCurrent()}>设为当前</button>
           )}
-          {viewedVersion ? null : locked ? (
+          {dimension !== 'fields' ? null : viewedVersion ? <>
+            <button className="button secondary" onClick={() => setViewVersionId(undefined)}>{dirty ? '返回暂存修改' : '返回当前版本'}</button>
+            {!dirty && <button className="button primary" onClick={() => {
+              setViewVersionId(undefined)
+              setEditingLocked(true)
+              updateFields(viewedVersion.fields)
+            }}>基于 V{viewedVersion.versionNumber} 编辑</button>}
+          </> : locked ? (
             <button className="button secondary" disabled={saving} onClick={() => setEditingLocked(true)}>
               编辑
             </button>
           ) : (
             <>
               {(editingLocked || dirty) && <button className="button ghost compact" disabled={saving} onClick={() => void discardChanges()}>{dirty ? '放弃修改' : '取消编辑'}</button>}
-              <button className="button secondary" disabled={!dirty || saving} onClick={() => void save('draft')}>
+              <button className="button secondary" disabled={(!dirty && Boolean(current)) || saving || !!errors.length} onClick={() => void save('draft')}>
                 <Save size={16} />保存版本
               </button>
-              <button className="button primary" disabled={saving} onClick={() => void save('locked')}>
+              <button className="button primary" disabled={saving || !!errors.length || (!dirty && editingLocked)} onClick={() => void save('locked')}>
                 <Lock size={16} />保存并锁定
               </button>
             </>
           )}
-          {locked && (
+          {locked && !viewedVersion && dimension === 'fields' && (
             <button className="button primary" disabled={saving} onClick={() => void setCurrent(true)}>
               找热点
             </button>
@@ -800,6 +822,7 @@ function AccountEditor({
             onClick={async () => {
               if (tab.id === dimension) return
               if (layoutDirty && !(await confirm({ title: '离开版式编辑？', message: leaveLayoutMessage, confirmLabel: '切换页签' }))) return
+              setViewVersionId(undefined)
               setDimension(tab.id)
             }}
           >
@@ -820,15 +843,26 @@ function AccountEditor({
 
       {dimension === 'fields' && (
         <section className="account-editor-grid page-workspace">
+          <div className="account-version-picker">
+            <span>定位版本</span>
+            <Select ariaLabel="定位版本" value={viewedVersion?.id ?? current?.id ?? ''} disabled={saving || !loadedAccount.versions.length}
+              placeholder="暂无已保存版本"
+              onChange={id => setViewVersionId(id === current?.id && !dirty ? undefined : id)}
+              options={[...loadedAccount.versions].sort((a, b) => b.versionNumber - a.versionNumber).map(version => ({
+                value: version.id,
+                label: `V${version.versionNumber}${version.id === current?.id ? ' · 当前版本' : ''}`,
+                hint: formatFullDate(version.createdAt)
+              }))} />
+            <span className="micro-copy" role="status">{versionLabel}</span>
+          </div>
+          {viewedVersion && dirty && <p className="micro-copy">暂存修改已保留。返回后保存或放弃修改，即可从历史版本编辑。</p>}
+          {!viewedVersion && !locked && errors.length > 0 && <p role="alert" className="inline-alert">{errors.join('。')}</p>}
           <div className="panel fields-panel">
-            <div className="section-heading">
-              <div><h3>定位字段</h3></div>
-            </div>
             <GeneratedFields
               fields={visibleFields}
               locked={locked || saving || Boolean(viewedVersion)}
               onChange={updateFields}
-              onAdd={() => updateFields([...fields, newCustomField()])}
+              onAdd={() => updateFields([...fields, newCustomField(fields)])}
               onRemove={(id) => {
                 const field = fields.find((item) => item.id === id)
                 // 已填了内容的字段删除不可恢复，先确认；空字段直接删
@@ -838,10 +872,9 @@ function AccountEditor({
             />
           </div>
 
-          <aside className="account-context account-context-details">
-            <section className="panel xml-panel">
+          <section className="profile-preview xml-panel">
               <div className="section-heading">
-                <div><h3>结构预览</h3></div>
+                <h3>结构预览</h3>
                 <button
                   className="icon-button"
                   title="复制"
@@ -863,29 +896,7 @@ function AccountEditor({
                   samples: loadedAccount.styleSamples
                 })}</pre>
               </div>
-            </section>
-
-            <section className="panel version-panel">
-              <div className="section-heading">
-                <div><h3>版本历史</h3></div>
-              </div>
-              <div className="version-list">
-                {loadedAccount.versions.map((version) => (
-                  <button
-                    key={version.id}
-                    type="button"
-                    className="account-version-row"
-                    aria-pressed={version.id === (viewedVersion?.id ?? loadedAccount.currentVersionId)}
-                    onClick={() => setViewVersionId(version.id)}
-                  >
-                    <strong>{version.versionNumber}.0</strong>
-                    <time dateTime={version.createdAt}>{formatFullDate(version.createdAt)}</time>
-                  </button>
-                ))}
-              </div>
-            </section>
-
-          </aside>
+          </section>
         </section>
       )}
 
@@ -957,6 +968,7 @@ function AccountRedlinesPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="红线规则">
+      <p className="micro-copy">为本账号添加必须做、禁止做或合规规则。使用该账号创作时，规则随账号定位发送给模型，供生成和评审核对。</p>
       <div className="dimension-add-row">
         <label className="field">
           <span>类型</span>
@@ -1140,6 +1152,7 @@ function AccountMemoriesPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="账号记忆">
+      <p className="micro-copy">账号经验以日期、来源、经验和可选行动建议随账号定位发送，供选题、框架和写作等环节参考。</p>
       <PreferenceManager key={account.id} accountId={account.id} />
       <div className="dimension-add-column">
         <div className="dimension-add-row">
@@ -1321,7 +1334,7 @@ function AccountStyleSamplesPanel({ account, onChanged, showToast }: {
       <div className="section-heading">
         <div>
           <h3>标杆样文库</h3>
-          <p className="micro-copy">仅参考表达风格，不复用原文事实。</p>
+          <p className="micro-copy">启用后，部分摘录随账号定位用于框架、起稿和全文改稿，供模型参考语气和节奏。样文中的事实不作为素材。</p>
         </div>
         <span className={`badge ${overBudget ? 'warning' : 'neutral'}`}>
           已启用 {enabledSamples.length} 篇 · {enabledChars} / {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字
@@ -1329,7 +1342,7 @@ function AccountStyleSamplesPanel({ account, onChanged, showToast }: {
       </div>
       {overBudget && (
         <p className="inline-alert" role="status">
-          当前启用样文总字数超出 {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字注入预算，生成时将按顺序截断保留前 {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字；建议精简摘录或停用部分样文。
+          当前启用的摘录超过 {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字。各创作环节会按自己的字数上限读取，超出部分会省略。
         </p>
       )}
       <div className="dimension-add-column">
@@ -1453,7 +1466,7 @@ function GeneratedFields({
         <div className={`generated-field${['核心定位', '核心定位与写作主张'].includes(field.name.trim()) ? ' generated-field-primary' : ''}`} key={field.id}>
           <div>
             <div className="field-name-row">
-              {locked ? <strong>{field.name}</strong> : (
+              {locked || (field.name.trim() === '账号名称' && fields.find(item => item.name.trim() === '账号名称') === field && field.isDefault) ? <strong>{field.name}</strong> : (
                 <>
                   <input
                     className="field-name-input"
@@ -1487,16 +1500,27 @@ function GeneratedFields({
         </div>
       ))}
       {!locked && (
-        <button className="add-field-button" onClick={onAdd}><Plus size={16} />添加自定义字段</button>
+        <button type="button" className="button secondary compact profile-add" onClick={event => {
+          const grid = event.currentTarget.parentElement
+          onAdd()
+          requestAnimationFrame(() => {
+            const input = grid?.querySelector<HTMLInputElement>('.generated-field:nth-last-child(2) .field-name-input')
+            input?.focus()
+            input?.select()
+          })
+        }}><Plus size={16} />添加自定义字段</button>
       )}
     </div>
   )
 }
 
-function newCustomField(): AccountField {
+function newCustomField(fields: AccountField[]): AccountField {
+  const names = new Set(fields.map(field => field.name.trim()))
+  let name = '自定义字段'
+  for (let i = 2; names.has(name); i++) name = '自定义字段 ' + i
   return {
     id: crypto.randomUUID(),
-    name: '自定义字段',
+    name,
     value: '',
     isDefault: false
   }

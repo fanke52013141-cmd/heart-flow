@@ -18,7 +18,7 @@ export function LocalImageImport({ articleId, kind, onImported }: { articleId: s
         const pack = await window.moliu.visuals.createManualPack(articleId)
         const assets = await window.moliu.visuals.listAssets(pack.id)
         const slot = kind === 'cover' ? 0 : Math.max(-1, ...assets.filter(asset => asset.kind === 'inline').map(asset => asset.slot)) + 1
-        if (slot > 30) throw new Error('这篇文章已导入 31 个正文图片位置，请到配图页复用或移除已有图片')
+        if (slot > 30) throw new Error('这篇文章已达到正文图片导入上限，可从「图片与导出」插入已有图片')
         const asset = await window.moliu.visuals.importImageData({ packId: pack.id, kind, slot, fileName: file.name, prompt: file.name, data: await file.arrayBuffer() })
         await onImported(asset)
       } catch (reason) { setError(errorMessage(reason)) }

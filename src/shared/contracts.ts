@@ -1416,7 +1416,7 @@ export interface MoliuApi {
     /** 下载当前阶段的标准 CSV / JSON 导入模板 */
     downloadTemplate(input: { kind: ContentImportKind }): Promise<LocalFileResult>
     /** 导出当前阶段的 JSON / Markdown；ids 省略时导出全部 */
-    export(input: { kind: ContentImportKind; format: 'json' | 'markdown'; ids?: string[] }): Promise<LocalFileResult>
+    export(input: { kind: ContentImportKind; format: 'json' | 'markdown' | 'text'; ids?: string[]; accountId?: string }): Promise<LocalFileResult>
   }
   app: {
     readDiagnostics(operation?: string): Promise<import('./diagnostics.js').DiagnosticReport>
@@ -1644,7 +1644,6 @@ export interface MoliuApi {
     onStream(callback: (event: StreamEvent) => void): () => void
   }
   visuals: {
-    studio: import('./visual-studio.js').VisualStudioApi
     createManualPack(articleId: string): Promise<VisualPack>
     list(articleId?: string): Promise<VisualPack[]>
     /** 直接上传图片内容导入为资产 */

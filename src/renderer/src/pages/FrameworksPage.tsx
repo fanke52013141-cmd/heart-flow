@@ -55,7 +55,7 @@ export function FrameworksPage({
   const templateId = templates.find(item => item.id === settings.value.templateId)?.id ??
     templates.find(item => item.isDefault)?.id ?? templates[0]?.id ?? ''
   const topicId = settings.value.topicId === 'auto'
-    ? topics.find(topic => topic.status === 'locked' && (!currentAccountId || topic.accountIds.includes(currentAccountId)))?.id ?? ''
+    ? topics.find(topic => (!currentAccountId || topic.accountIds.includes(currentAccountId)))?.id ?? ''
     : topics.find(topic => topic.id === settings.value.topicId)?.id ?? ''
   const inputs = useEditorialDraft('framework-input:' + (currentAccountId ?? 'none') + ':' + (topicId || 'manual'), {
     materialIds: [] as string[], manualTopic: ''
@@ -276,7 +276,7 @@ export function FrameworksPage({
           </span>)}
         </div>
       )}
-      <header><div><h3>框架预览{displayed.length > 0 && <small>{displayed.length}</small>}</h3></div><div className="segmented account-filter" role="group" aria-label="账号筛选"><button className={accountFilter === 'all' ? 'active' : ''} onClick={() => setAccountFilter('all')}>全部账号</button><button className={accountFilter === 'current' ? 'active' : ''} disabled={!currentAccountId} title={currentAccountId ? '只看当前账号的框架' : '尚未创建当前账号'} onClick={() => setAccountFilter('current')}>当前账号</button></div></header>
+      <header><div><h3>框架预览</h3></div><div className="segmented account-filter" role="group" aria-label="账号筛选"><button className={accountFilter === 'all' ? 'active' : ''} onClick={() => setAccountFilter('all')}>全部账号</button><button className={accountFilter === 'current' ? 'active' : ''} disabled={!currentAccountId} title={currentAccountId ? '只看当前账号的框架' : '尚未创建当前账号'} onClick={() => setAccountFilter('current')}>当前账号</button></div></header>
       {loading ? (
         /* 首载骨架屏：数据没到之前不显示「空态」，避免误导用户以为数据丢了 */
         <div className="wall-skeleton">
@@ -336,7 +336,7 @@ export function FrameworksPage({
 function FrameworkCard({ framework, onNavigate, onEdit, onToggleLock, onRemove }: { framework: Framework; onNavigate(route: RouteId, params?: Record<string, string>): void; onEdit(): void; onToggleLock(): void; onRemove(): void }): React.JSX.Element {
   const local = useFrameworkDraft(framework)
   const blocked = local.stored ? '请先保存或放弃框架暂存' : frameworkIssue(framework.sections)
-  const hasDraftReference = framework.references.some((reference) => reference.sourceStatusSnapshot === 'draft')
+  const hasDraftReference = framework.references.some((reference) => reference.sourceType !== 'topic' && reference.sourceStatusSnapshot === 'draft')
   return <article className="framework-card"><header><div className="framework-card-badges"><span className={`badge ${framework.status === 'locked' ? 'success' : 'neutral'}`}>{framework.status === 'locked' ? <Lock size={16} /> : <FilePenLine size={16} />}{framework.status === 'locked' ? '已锁定' : '草稿'}</span>{local.stored && <span className="badge warning">本地暂存</span>}{!local.stored && blocked && <span className="badge warning">待补全</span>}{hasDraftReference && <span className="badge warning">引用草稿</span>}</div><div><button className="icon-button" title="编辑" aria-label="编辑" onClick={onEdit}><Pencil size={16} /></button><button className="icon-button" disabled={Boolean(blocked) && framework.status !== 'locked'} title={framework.status === 'locked' ? '解锁' : blocked || '锁定'} aria-label={framework.status === 'locked' ? '解锁' : '锁定'} onClick={onToggleLock}>{framework.status === 'locked' ? <LockOpen size={16} /> : <Lock size={16} />}</button><button className="icon-button danger" title="删除" aria-label="删除" onClick={onRemove}><Trash2 size={16} /></button></div></header><div className="framework-card-title"><span>框架 · V{framework.versionCount}{framework.manualTopic && framework.manualTopic !== frameworkTitle(framework) ? ' · ' + framework.manualTopic.slice(0, 48) : ''}</span><h3>{frameworkTitle(framework)}</h3></div><div className="framework-section-preview">{framework.sections.slice(1, 4).map((section) => <p key={section.name}><strong>{section.name}</strong>{section.content}</p>)}</div><footer><SourceBadge source={framework.importSource} />{!framework.importSource && <span>{framework.model || '手动'} </span>}<span>{framework.materialIds.length} 条素材</span><span>{formatDate(framework.updatedAt)}</span>{framework.status === 'locked' && !blocked && <button className="button secondary compact framework-next-step" onClick={() => onNavigate('articles', { frameworkId: framework.id })}>写文章→</button>}</footer></article>
 }
 

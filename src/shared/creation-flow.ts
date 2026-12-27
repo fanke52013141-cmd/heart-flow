@@ -7,7 +7,6 @@ export type RouteId =
   | 'frameworks'
   | 'articles'
   | 'reviews'
-  | 'visuals'
   | 'layouts'
   | 'publishing'
   | 'materials'
@@ -46,7 +45,6 @@ export const CREATION_FLOW: readonly FlowStage[] = [
   { id: 'frameworks', label: '框架',   sidebarLabel: '内容框架', group: '创作', inWorkBar: false },
   { id: 'articles',   label: '文章',   sidebarLabel: '文章创作', workBarLabel: '正文', group: '创作', inWorkBar: true },
   { id: 'reviews',    label: '评审',   sidebarLabel: '内容评审', group: '创作', inWorkBar: true },
-  { id: 'visuals',    label: '配图',   sidebarLabel: '智能配图', group: '创作', inWorkBar: true },
   { id: 'layouts',    label: '排版',   sidebarLabel: '文章排版', group: '创作', inWorkBar: true },
   { id: 'publishing', label: '发布',   sidebarLabel: '发布管理', group: '发布', inWorkBar: true }
 ] as const

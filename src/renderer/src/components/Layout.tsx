@@ -6,7 +6,6 @@ import {
   CircleUserRound,
   ChartNoAxesColumnIncreasing,
   LayoutGrid,
-  Image,
   Layers,
   Lightbulb,
   LoaderCircle,
@@ -42,7 +41,6 @@ const NAV_ICONS: Partial<Record<RouteId, typeof CircleUserRound>> = {
   frameworks: Layers,
   articles: PenLine,
   reviews: FileCheck,
-  visuals: Image,
   layouts: PanelsTopLeft,
   publishing: Send,
   materials: FolderOpen

@@ -27,7 +27,18 @@
 .account-detail .account-editor-page .generated-field { padding: 4px 0; border: 0; }
 .account-detail .account-editor-page .field-name-row strong { color: var(--text-secondary); font-size: 12px; font-weight: 500; }
 .account-detail .account-editor-page .generated-field textarea[readonly] { min-height: 36px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-solid); }
-.account-context-details { margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.account-version-picker { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm) var(--space-base); margin-block: var(--space-base); }
+.account-version-picker > .select-trigger { inline-size: min(220px, 100%); }
+.account-version-picker .micro-copy { margin: 0; }
+.profile-preview { border-top: 1px solid var(--border-subtle); margin-top: var(--space-md); padding-top: var(--space-md); }
+.profile-preview h3 { margin: 0; }
+.profile-preview .section-heading { align-items: center; }
+.account-detail .account-editor-page .fields-panel { box-shadow: none; }
+.account-detail .generated-field textarea { resize: none; }
+.account-detail .generated-fields { padding-block-end: var(--space-xs); }
+.generated-fields .profile-add { grid-column: 1 / -1; justify-self: start; border: 1px solid var(--border-strong); margin-inline: 1px; }
+.account-detail .editor-heading-actions { flex-wrap: wrap; }
+.account-detail .editor-title h1 { overflow-wrap: anywhere; }
 .account-detail .account-editor-page .account-context { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; }
 @media (max-width: 1024px) {
   .account-list-page .account-workspace { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
@@ -114,10 +125,6 @@
 .account-editor-page .generated-field textarea[readonly] { field-sizing: content; min-height: 28px; }
 .account-editor-page .xml-panel-details pre { margin: 8px 0 0; padding: 12px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--surface-subtle); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.65; }
 
-.account-editor-page .account-version-row { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; padding: 8px; text-align: left; border-bottom: 1px solid var(--border-subtle); border-radius: 4px; }
-.account-editor-page .account-version-row:hover { background: var(--surface-subtle); }
-.account-editor-page .account-version-row[aria-pressed="true"] { color: var(--primary); }
-.account-editor-page .account-version-row time { color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* Stitch 账号定位：核心定位占整行，其他字段保留两列及原有编辑操作。 */
 .account-detail .account-editor-page .generated-field-primary { grid-column: 1 / -1; }
@@ -152,9 +159,8 @@
 .account-start { display: grid; align-content: center; border: 1px solid var(--border); border-radius: var(--workspace-card-radius); background: var(--surface-solid); }
 .account-start .empty-state { border: 0; background: transparent; }
 .account-search-empty { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-xs); color: var(--text-secondary); }
-.account-list-page .account-card-head h3 { max-width: 100%; white-space: normal; }
-.account-current-label { padding: 2px 6px; border-radius: 4px; font-size: 12px; color: var(--on-primary-container); background: var(--primary-container); }
-.account-card.selected .account-current-label { background: var(--surface-solid); }
+.account-list-page .account-card-head h3 { display: flex; align-items: center; max-width: 100%; white-space: normal; }
+.account-active-dot { flex: none; display: inline-block; width: 8px; height: 8px; margin-right: 8px; vertical-align: middle; background: var(--success); border-radius: 50%; }
 /* The account directory also takes space: choose the preview layout by the
    actual designer width, not the application window. Keep device width intact. */
 .account-layout-panel { container-type: inline-size; grid-template-columns: minmax(0, 1fr); min-width: 0; }

@@ -69,7 +69,6 @@ try {
     { id: 'topics', expect: '选题生成' },
     { id: 'frameworks', expect: '内容框架' },
     { id: 'articles', expect: '文章创作' },
-    { id: 'visuals', expect: '智能配图' },
     { id: 'reviews', expect: '内容评审' },
     { id: 'layouts', expect: '文章排版' },
     { id: 'publishing', expect: '发布管理' },

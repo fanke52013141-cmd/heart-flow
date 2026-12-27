@@ -107,7 +107,7 @@ try {
   await page.locator('.hotspot-feed ol').waitFor()
   assert.equal(await page.locator('.hotspot-feed ol li').count(), 3)
   await b('智能筛选', page.locator('.hotspot-hero-actions')).click()
-  await page.getByText('已选 3 条，计划 1 组请求').waitFor()
+  assert.doesNotMatch(await page.locator('.hotspot-filter-dialog footer').innerText(), /已选|组请求/)
   await capture('01-screening-config')
   await b('开始筛选').click()
   await page.getByRole('heading', { name: '未评估 · 2 条' }).waitFor()

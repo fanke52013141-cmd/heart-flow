@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -100,21 +100,27 @@ try {
     const actions = [...el.querySelectorAll('.topic-card-actions button')].map(button => button.getBoundingClientRect())
     const header = el.querySelector('header').getBoundingClientRect()
     return {
-      sizes: ['.topic-composer-head h3', '.topic-card-title h3'].map(selector => getComputedStyle(document.querySelector(selector)).fontSize),
-      usable: actions.length === 5 && actions.every((rect, index) =>
+      sizes: ['.topic-composer-head h3', '.topic-fields dd'].map(selector => getComputedStyle(document.querySelector(selector)).fontSize),
+      usable: actions.length === 4 && actions.every((rect, index) =>
         rect.width >= 32 && rect.height >= 32 && rect.right <= header.right + 1 &&
         (!index || rect.left - actions[index - 1].right >= 4))
     }
   })
-  if (!topicLayout.usable || topicLayout.sizes.join() !== '18px,14px') throw new Error('选题卡标题层级或按钮点击区不符合规范')
+  if (!topicLayout.usable || topicLayout.sizes.join() !== '18px,13px') throw new Error('选题卡字段或按钮点击区不符合规范 ' + JSON.stringify(topicLayout))
   await card.getByTitle('加入选题库').click()
   await window.getByText('已加入选题库').waitFor()
   await window.getByRole('button', { name: /我的选题库/ }).click()
   const libraryCard = window.locator('.topic-card').first()
-  await libraryCard.getByRole('button', { name: '锁定选题', exact: true }).click()
-  await window.getByText('已锁定为创作基线').waitFor()
+  if (await libraryCard.getByRole('button', { name: '移出选题库' }).getAttribute('aria-pressed') !== 'true') throw new Error('入库图标未点亮')
+  await libraryCard.getByRole('button', { name: '移出选题库' }).click()
+  await window.getByText('已从选题库移除').waitFor()
+  await window.getByRole('button', { name: /选题草稿/ }).click()
+  const unfiled = window.locator('.topic-card').filter({ hasText: topicPayload.选题主题 }).first()
+  if (await unfiled.getByRole('button', { name: '加入选题库' }).getAttribute('aria-pressed') !== 'false') throw new Error('移出后图标仍然点亮')
+  await unfiled.getByRole('button', { name: '加入选题库' }).click()
+  await window.getByRole('button', { name: /我的选题库/ }).click()
   await libraryCard.locator('[title="编辑"]').click()
-  await window.getByText('打磨选题草稿').waitFor()
+  await window.getByText('编辑选题').waitFor()
   const topicEditor = window.locator('.topic-editor-dialog')
   await topicEditor.locator('label').filter({ hasText: '选题主题' }).locator('textarea').fill('编辑后的 AI Agent 选题主题')
   await topicEditor.locator('label').filter({ hasText: '核心观点' }).locator('textarea').fill('编辑后的核心观点')
@@ -164,10 +170,10 @@ try {
   await window.getByRole('button', { name: /选题草稿/ }).click()
   const draftId = await window.evaluate(async () => (await window.moliu.topics.list()).find(topic => topic.status === 'draft')?.id)
   if (!draftId) throw new Error('缺少用于验证生成框架的草稿')
-  await window.locator('.topic-card').getByRole('button', { name: '锁定并生成框架', exact: true }).first().click()
+  await window.locator('.topic-card').getByRole('button', { name: '生成框架 →', exact: true }).first().click()
   await window.locator('.frameworks-page h1').waitFor()
   const locked = await window.evaluate(async id => (await window.moliu.topics.list()).find(topic => topic.id === id)?.status, draftId)
-  if (locked !== 'locked') throw new Error('生成框架前未锁定选题')
+  if (locked !== 'draft') throw new Error('生成框架不应更改选题状态')
   await window.getByRole('button', { name: '选题生成', exact: true }).click()
   await window.locator('.topic-page-actions > summary').click()
   await window.locator('.topic-page-actions').getByRole('button', { name: '导入', exact: true }).click()
@@ -187,15 +193,45 @@ try {
   // 单主题会从创作区带入；先验收预填，再显式清空，确保非空检查真的被触发。
   if (await manualTitle.inputValue() !== 'AI Agent 工作流落地') throw new Error('手动选题未带入创作区主题')
   await manualTitle.fill('')
-  await manualDialog.getByLabel('核心观点（可选）').fill('不能用观点代替标题')
+  await manualDialog.getByLabel('核心观点').fill('不能用观点代替标题')
   await manualDialog.getByRole('button', { name: '创建选题' }).click()
   await manualDialog.getByRole('alert').waitFor()
   await manualTitle.fill('手动选题验收')
-  await manualDialog.getByLabel('核心观点（可选）').fill('手动填写的观点')
+  await manualDialog.getByLabel('核心观点').fill('手动填写的观点')
+  for (const field of await manualDialog.locator('textarea[required]').all()) if (!await field.inputValue()) await field.fill('用于验证必填字段')
   await manualDialog.getByRole('button', { name: '创建选题' }).click()
   await manualDialog.waitFor({ state: 'hidden' })
   const manualTopic = await window.evaluate(async () => (await window.moliu.topics.list()).find(topic => topic.fields['选题主题'] === '手动选题验收'))
   if (manualTopic?.fields['核心观点'] !== '手动填写的观点') throw new Error('手动选题字段没有保存')
+  let exportSequence = 0
+  const account = await window.evaluate(async () => {
+    const api = window.moliu
+    const profile = await api.accounts.save({ fields: [{ id: crypto.randomUUID(), name: '账号名称', value: '导出范围验收', isDefault: true }], wizardAnswers: [], status: 'locked', source: 'manual' })
+    await api.accounts.setCurrent(profile.id)
+    await api.topics.save({ accountIds: [profile.id], relatedHotIds: [], seedKeyword: '账号专属选题', fields: { '选题主题': '账号专属选题', '核心观点': '账号专属观点' }, status: 'draft', source: 'manual' })
+    return profile
+  })
+  await window.reload()
+  await window.getByRole('button', { name: '选题生成', exact: true }).first().click()
+  async function exportFromPage() {
+    const exported = resolve(userDataDir, 'topics-' + ++exportSequence + '.txt')
+    await application.evaluate(({ dialog }, output) => {
+      dialog.showSaveDialog = async options => {
+        if (!options.defaultPath.endsWith('.txt')) throw new Error('导出后缀必须为 .txt')
+        return { canceled: false, filePath: output }
+      }
+    }, exported)
+    const menu = window.locator('.topic-page-actions')
+    if (!await menu.evaluate(el => el.open)) await menu.locator('summary').click()
+    await menu.getByRole('button', { name: '导出选题（TXT）', exact: true }).click()
+    await window.getByText(exported, { exact: false }).first().waitFor()
+    return readFile(exported, 'utf8')
+  }
+  await window.getByRole('button', { name: '当前账号', exact: true }).click()
+  const scopedText = await exportFromPage()
+  if (!scopedText.includes('账号专属观点') || scopedText.includes('手动选题验收')) throw new Error('当前账号导出范围错误 ' + account.name)
+  await window.getByRole('button', { name: '全部账号', exact: true }).click()
+  if (!(await exportFromPage()).includes('手动选题验收')) throw new Error('全部账号导出范围错误')
   const generationTask = await window.evaluate(async () => (await window.moliu.generation.list(40)).find(task => task.domain === 'topics' && task.status === 'succeeded'))
   if (!generationTask?.resultIds?.length) throw new Error('选题生成任务缺少结果定位信息')
   await window.getByRole('button', { name: '生成任务', exact: true }).click()
@@ -203,7 +239,7 @@ try {
   await taskCenter.locator('.task-item').filter({ hasText: generationTask.label }).getByRole('button', { name: '打开结果' }).first().click()
   await taskCenter.waitFor({ state: 'hidden' })
   await window.waitForFunction(id => location.hash.includes(`topicId=${encodeURIComponent(id)}`), generationTask.resultIds[0])
-  console.log('Topic smoke test passed: batch generation, versions, library, lock, schema persistence, lock before framework')
+  console.log('Topic smoke test passed: batch generation, versions, library toggle, schema persistence, direct framework handoff')
 } finally {
   await application.close()
   await new Promise((resolve) => server.close(resolve))
@@ -217,7 +253,7 @@ const topicRow = database.prepare(`
 `).get()
 const schemaRow = database.prepare("SELECT name FROM topic_schema_fields WHERE name = '系列栏目'").get()
 database.close()
-if (topicRow?.status !== 'locked' || topicRow.version_count < 2 || topicRow.in_library !== 1 || !schemaRow) {
+if (topicRow?.status !== 'draft' || topicRow.version_count < 2 || topicRow.in_library !== 1 || !schemaRow) {
   throw new Error('Topic state, version history, library, or schema was not persisted')
 }
 

@@ -22,15 +22,11 @@ export function decodeModelTarget(value: string): { providerId: string; modelId:
 export const DEFAULT_MODEL_KEY = DEFAULT_MODEL_STORAGE_KEY
 /** 旧的全局生图默认：拆分前两个生图环节共用，仅作为回落读取 */
 export const DEFAULT_IMAGE_MODEL_KEY = 'moliu:default-image-model'
-/** 配图页（封面/文内/发布图生成）独立的生图默认——与智能配图互不影响 */
-export const VISUALS_IMAGE_MODEL_KEY = 'moliu:visuals-image-model'
-/** 智能配图独立的生图默认 */
-export const STUDIO_IMAGE_MODEL_KEY = 'moliu:studio-image-model'
 
 /** 已同步给主进程的环节模型，避免每次渲染都发 IPC */
 const syncedRoutes = new Map<string, string>()
 
-/** 由记忆键推出环节标识：moliu:stage-model:review → review；moliu:studio-image-model → studio-image */
+/** 由记忆键推出环节标识：moliu:stage-model:review → review */
 function stageFromStorageKey(key: string): string | undefined {
   const stage = key.replace(/^moliu:/, '').replace(/^stage-model:/, '').replace(/-model$/, '')
   return /^[a-z0-9][a-z0-9.-]{0,59}$/.test(stage) ? stage : undefined

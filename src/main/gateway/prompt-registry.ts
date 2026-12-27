@@ -10,24 +10,6 @@ import type { AppDatabase } from '../database.js'
  */
 export const BUILTIN_PROMPTS: PromptDefBase[] = [
   {
-    key: "visual-studio.plan",
-    title: "内容配图规划",
-    description: "规划图片用途、位置和数量。",
-    template: "你是公众号配图编辑。先规划内容，不写生图提示词。返回 {reasoning,pictures:[{kind,subject,purpose,blockIndex,ratio,alt,priority}]}。kind 只能是 cover/header/inline；ratio 只能是 21:9/16:9/4:3/3:4/1:1；priority 只能是 required（封面、顶部图或正文必需图）或 optional（锦上添花图），不得使用其它取值。blockIndex 是正文段落的整数序号：从 0 开始、小于输入段落总数，正文图插在对应段落之后；封面/顶部图填 0。封面与正文顶部图按用户开关各生成一张。正文图数量按 count（auto 时按内容需要，可为零）和 maxInline 决定，精简/标准/丰富分别控制密度。已有图片的位置避免重复推荐。每张图必须解释作用。只推荐有内容价值的图片。不得编造文章未提供的数据。图内默认无文字。",
-  },
-  {
-    key: "visual-studio.prompts",
-    title: "配图提示词生成",
-    description: "为已确认的图片项生成生图提示词。",
-    template: "为每个图片项写可直接生图的中文提示词。返回 {pictures:[{id,prompt}]}，id 必须与输入完全一致。内容明确主体、场景、构图，结合风格描述和比例，默认没有文字水印。参考图仅学习色彩、笔触、材质，不复制其人物和场景。不得增加无来源的数据。",
-  },
-  {
-    key: "visual-studio.review",
-    title: "配图匹配度回看",
-    description: "生成提示词后回看：评估每条提示词与其挂载位置（封面／顶部图／正文段落）的匹配度。",
-    template: "你是公众号配图审稿人。对每个图片项做匹配度回看：结合图片的用途说明、生图提示词与它要插入的位置（封面看标题与全文主题，正文图看对应段落内容），判断这张图放在这里是否成立。返回 {pictures:[{id,verdict,reason}]}，id 必须与输入完全一致。verdict 只能是 match（内容与位置明显契合）、weak（勉强相关，建议改提示词）或 mismatch（图不对位：主体与该处内容无关）。reason 用一句话说清判断依据；不改动提示词，不做无关评价。",
-  },
-  {
     key: 'account.generate',
     title: '账号定位生成',
     description: '根据向导输入生成账号定位八字段。',

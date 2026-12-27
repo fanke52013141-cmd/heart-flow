@@ -207,11 +207,7 @@ try {
   await manualFramework.waitFor({state:'hidden'})
   await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/topics')
   await page.locator('.topic-page-actions > summary').click()
-  await page.locator('.topic-page-actions').getByRole('button', {name:/^导出当前 \d+ 条$/}).click()
-  await page.getByRole('menuitem', {name:'导出 JSON'}).focus()
-  await page.keyboard.press('Escape')
-  assert.equal(await page.getByRole('menuitem', {name:'导出 JSON'}).count(), 0, 'Escape closes the export submenu')
-  assert.equal(await page.locator('.topic-page-actions').evaluate(el => el.open), true, 'Closing the submenu keeps topic actions open')
+  assert.equal(await page.getByRole('button', { name: '导出选题（TXT）', exact: true }).count(), 1)
   await page.getByRole('button', {name:'配置选题字段'}).click()
   const schemaDialog = page.getByRole('dialog', {name:'配置选题字段'})
   for (let i = 0; i < 12; i++) await schemaDialog.getByRole('button', {name:'添加字段'}).click()
@@ -223,25 +219,6 @@ try {
   })
   assert.ok(schemaGeometry.bodyBottom <= schemaGeometry.footerTop + 1 && schemaGeometry.footerBottom <= schemaGeometry.viewport, 'Field actions stay visible when the list grows')
   await page.screenshot({animations:'disabled',path:resolve(evidence,'topic-schema-long-960.png')})
-  await page.keyboard.press('Escape')
-  await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/visuals?mode=article')
-  await page.getByRole('button', {name:'创建配图风格'}).click()
-  const styleDialog = page.getByRole('dialog', {name:'创建配图风格'})
-  const styleGeometry = await styleDialog.evaluate(el => {
-    const box = el.getBoundingClientRect()
-    const input = el.querySelector('textarea').getBoundingClientRect()
-    const footer = el.querySelector('footer').getBoundingClientRect()
-    return {left:box.left,right:box.right,inputLeft:input.left,inputRight:input.right,footerBottom:footer.bottom,viewport:innerHeight}
-  })
-  assert.ok(styleGeometry.inputLeft >= styleGeometry.left && styleGeometry.inputRight <= styleGeometry.right && styleGeometry.footerBottom <= styleGeometry.viewport, 'Style fields and actions fit inside the dialog')
-  await page.screenshot({animations:'disabled',path:resolve(evidence,'visual-style-dialog-960.png')})
-  const referenceFile = styleDialog.getByLabel('主参考图（PNG／JPG／WebP，10MB 以内）')
-  await referenceFile.scrollIntoViewIfNeeded()
-  const referenceGeometry = await referenceFile.evaluate(el => {
-    const field = el.getBoundingClientRect(), body = el.closest('.modal-scroll-body').getBoundingClientRect()
-    return {top:field.top,bottom:field.bottom,bodyTop:body.top,bodyBottom:body.bottom}
-  })
-  assert.ok(referenceGeometry.top >= referenceGeometry.bodyTop && referenceGeometry.bottom <= referenceGeometry.bodyBottom, 'Reference image input can be reached by scrolling the style dialog')
   await page.keyboard.press('Escape')
   await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/topics')
   if (!(await page.locator('.topic-page-actions').evaluate(el => el.open))) await page.locator('.topic-page-actions > summary').click()
@@ -403,7 +380,7 @@ try {
   assert.equal(await page.locator('main').evaluate(el => el.scrollTop), 0, 'Switching page resets the main scroll position')
   const routes = {
     home: '创作台', accounts: '账号定位', hotspots: '热点洞察', topics: '选题生成',
-    frameworks: '内容框架', articles: '文章创作', reviews: '内容评审', visuals: '智能配图',
+    frameworks: '内容框架', articles: '文章创作', reviews: '内容评审',
     layouts: '文章排版', publishing: '发布管理', materials: '素材库', providers: '模型配置',
     prompts: '提示词', data: '数据与备份'
   }
@@ -447,9 +424,6 @@ try {
         assert.ok(Object.values(home).every(gap => gap >= 0 && gap <= 13), `Compact workbench gaps: ${JSON.stringify(home)}`)
         assert.equal(await page.locator('.account-chip').evaluate(el => el.offsetWidth), await page.locator('.account-menu').evaluate(el => el.clientWidth), 'Account name trigger fills the sidebar tool width')
       }
-      if (route === 'visuals') {
-        assert.equal(await header.locator('.page-intro-views').count(), 0, 'Visual studio has no mode switch')
-      }
       if (['hotspots', 'topics'].includes(route)) {
         const geometry = await header.evaluate(el => {
           const title = el.querySelector('h1').getBoundingClientRect()
@@ -483,15 +457,6 @@ try {
         await page.getByRole('dialog', {name:'生成任务'}).waitFor()
         await page.keyboard.press('Escape')
       }
-      if (route === 'visuals' && width <= 1000) {
-        const geometry = await page.locator('.visual-studio-workflow').evaluate(el => {
-          const settings = el.querySelector('.studio-config-column').getBoundingClientRect()
-          const content = el.querySelector('.studio-flow-content').getBoundingClientRect()
-          const action = el.querySelector('.studio-plan-settings .button.primary').getBoundingClientRect()
-          return { settingsBottom: settings.bottom, contentTop: content.top, actionBottom: action.bottom }
-        })
-        assert.ok(geometry.actionBottom <= geometry.settingsBottom + 1 && geometry.settingsBottom <= geometry.contentTop + 1, `Visual settings and preview do not overlap: ${JSON.stringify(geometry)}`)
-      }
       if (route === 'accounts') {
         const accountCard = page.locator('.account-card').first()
         await accountCard.locator('.account-card-select').focus()
@@ -505,20 +470,10 @@ try {
         })
         assert.ok(accountLayout.inside && accountLayout.separated, 'Account actions do not overlap the account name')
         if (width === 1440) {
-          const context = page.locator('.account-context-details')
-          await context.locator(':scope > summary').click()
-          await context.getByText('结构预览', {exact:true}).waitFor()
-          const versions = context.locator('.account-version-row')
-          assert.ok(await versions.count() > 0, 'Account versions remain accessible')
-          assert.equal(await context.locator('.account-version-row[aria-pressed="true"]').count(), 1, 'Current account version is indicated')
-          const currentIndex = await versions.evaluateAll(items => items.findIndex(item => item.getAttribute('aria-pressed') === 'true'))
-          const olderIndex = await versions.evaluateAll(items => items.findIndex(item => item.getAttribute('aria-pressed') === 'false'))
-          if (olderIndex >= 0) {
-            await versions.nth(olderIndex).click()
-            assert.equal(await versions.nth(olderIndex).getAttribute('aria-pressed'), 'true', 'An earlier account version can be viewed')
-            await versions.nth(currentIndex).click()
-          }
-          await context.locator(':scope > summary').click()
+          await page.locator('.profile-preview pre').waitFor()
+          await page.getByRole('button', { name: '定位版本', exact: true }).click()
+          await page.getByRole('option', { name: /^V2/ }).click()
+          await page.getByRole('button', { name: '返回当前版本' }).click()
         }
       }
       if (route === 'hotspots') {
@@ -536,7 +491,7 @@ try {
       if (route === 'topics') {
         const cardLayout = await page.locator('.topic-card').first().evaluate(el => {
           const header = el.querySelector('header').getBoundingClientRect()
-          const title = el.querySelector('.topic-card-title').getBoundingClientRect()
+          const title = el.querySelector('.topic-fields').getBoundingClientRect()
           const actions = el.querySelector('.topic-card-actions').getBoundingClientRect()
           const card = el.getBoundingClientRect()
           return {headerBottom:header.bottom,titleTop:title.top,actionsRight:actions.right,cardRight:card.right}

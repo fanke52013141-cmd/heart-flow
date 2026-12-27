@@ -13,12 +13,13 @@
 .topics-page .topic-count-field [aria-label="数量"] { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; gap: 2px; }
 .topics-page .topic-count-field [aria-label="数量"] > button { min-width: 0; padding-inline: 2px; white-space: nowrap; }
 .topics-page .topic-keyword-field textarea { min-height: 76px; font-size: 14px; line-height: 1.6; }
-.topics-page .topic-favorites-picker { margin: 0; padding: var(--space-sm); border: 1px solid var(--border-subtle); background: var(--surface-subtle); border-radius: 8px; }
-.topics-page .topic-favorites-heading { display: flex; align-items: center; gap: var(--space-sm); cursor: pointer; font-size: 13px; }
+.topics-page .topic-favorites-picker { margin: 0; padding: 0; border: 1px solid var(--border-subtle); background: var(--surface-subtle); border-radius: 8px; }
+.topics-page .topic-favorites-heading { display: flex; align-items: center; min-block-size: var(--control-height); padding: var(--space-xs) var(--space-sm); gap: var(--space-sm); cursor: pointer; font-size: 13px; }
 .topics-page .topic-favorites-heading > svg { display: none; }
 .topics-page .topic-favorites-heading > strong { font-weight: 400; }
 .topics-page .topic-favorites-heading > span { margin-left: auto; font-size: 12px; color: var(--text-secondary); }
-.topics-page .topic-favorites-picker > .button { margin: var(--space-md) 0; }
+.topics-page .topic-favorites-picker > .button { margin: var(--space-sm); }
+.topics-page .topic-favorite-options { padding: var(--space-sm); }
 .topics-page .topic-favorite-options { max-height: 220px; overflow: auto; grid-template-columns: minmax(0, 1fr); }
 /* 账号池多选：chips 形态，不占整行高度 */
 .topics-page .topic-account-pool { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
@@ -133,3 +134,7 @@
 .topics-page .topic-card-list { padding: 0; }
 .topics-page .topic-card { padding: var(--workspace-card-inset); box-shadow: none; }
 .topics-page .topic-generation-settings { padding-top: 0; }
+.topics-page .topic-library-toggle[aria-pressed="true"] { background: var(--primary-container); color: var(--primary); }
+.manual-topic-context, .manual-topic-account { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm); }
+.manual-topic-context { margin-bottom: var(--space-base); color: var(--text-secondary); }
+.manual-topic-account { padding: var(--space-xs) var(--space-sm); background: var(--primary-container); color: var(--on-primary-container); border-radius: var(--radius-sm); }

@@ -27,8 +27,6 @@ import { TitleDigestService } from './services/title-digest-service.js'
 import { TopicGenerator } from './services/topic-generator.js'
 import { UrlMaterialService } from './services/url-material-service.js'
 import { VisualAssetService } from './services/visual-asset-service.js'
-import { VisualStudioQueue } from './services/visual-studio-queue.js'
-import { VisualStudioService } from './services/visual-studio-service.js'
 import { WechatPublishService } from './services/wechat-publish-service.js'
 import { WeiboLoginService } from './services/weibo-login-service.js'
 import { WorkspaceService } from './services/workspace-service.js'
@@ -69,8 +67,6 @@ export interface AppServices {
   titleDigestService: TitleDigestService
   urlMaterials: UrlMaterialService
   contentImport: ContentImportService
-  visualStudio: VisualStudioService
-  visualStudioQueue: VisualStudioQueue
 }
 
 export interface AppContainer {
@@ -112,7 +108,6 @@ export function createAppContainer(options: AppContainerOptions): AppContainer {
     const materialSearchService = new MaterialSearchService(database, keyStore, options.doubaoSearchEndpoint)
     const articleGenerator = new ArticleGenerator(database, gateway, prompts)
     const visualAssets = new VisualAssetService(database, gateway, imagesDir)
-    const visualStudio = new VisualStudioService(database, gateway, visualAssets, imagesDir)
     const wechatPublishService = new WechatPublishService(database, keyStore, visualAssets, options.wechatApiBase || 'https://api.weixin.qq.com', checkLayoutRendering)
     const services: AppServices = {
       accountGenerator: new AccountGenerator(gateway, prompts),
@@ -140,8 +135,6 @@ export function createAppContainer(options: AppContainerOptions): AppContainer {
       titleDigestService: new TitleDigestService(database, gateway, prompts),
       urlMaterials: new UrlMaterialService(database),
       contentImport: new ContentImportService(database, visualAssets),
-      visualStudio,
-      visualStudioQueue: new VisualStudioQueue(database, visualStudio, visualAssets, (event) => broadcast('generation:events', event))
     }
     const operationGate = new OperationGate()
     const taskRunner = new TaskRunner(database, broadcast, operationGate)

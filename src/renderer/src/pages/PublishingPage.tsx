@@ -148,12 +148,6 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
   const presentation = selectedLayout ? snapshotPresentation(selectedLayout) : undefined
   const frameDoc = useMemo(() => selectedLayout ? layoutPreviewDocument(selectedLayout.html) : '', [selectedLayout?.html])
   const fieldsDisabled = !loaded || !saved || busy || preview.changing
-  const openIllustrations = async (): Promise<void> => {
-    if (!article || fieldsDisabled) return
-    try { await flushForm(); onNavigate('visuals', { articleId: article.id }) }
-    catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
-  }
-
   const selectedCover = coverAssets.find(item => item.id === form.coverAssetId)
   const publishTitle = form.publishTitle?.trim() || selectedLayout?.title || markdownTitle(article?.rawMarkdown ?? '')
   const titleMode = previewHeadlines(selectedLayout, currentLayout ? publishTitle : '')
@@ -427,7 +421,6 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
                 {!fieldsDisabled && <LocalImageImport articleId={article.id} kind="cover" onImported={asset => {
                   if (update({ coverAssetId: asset.id, thumbMediaId: '' })) setAssets(current => ({ articleId: article.id, items: [...current.items, asset] }))
                 }} />}
-                <button className="text-button" disabled={fieldsDisabled} onClick={() => void openIllustrations()}>为本文配图</button>
               </div>
               {selectedCover && <small className="micro-copy">封面文字不会自动更新，请核对图片中的标题。</small>}
             </div>}
@@ -447,7 +440,6 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
             {formError && <p className="inline-alert" role="alert">{formError}</p>}
             {channelEdited && <p role="status" className="inline-alert">连接信息已修改，保存并验证后才能提交。</p>}
             {check && !check.ready && <ul className="delivery-issues" role="status">{check.issues.map(issue => <li key={issue}>{issue}
-              {/封面/.test(issue) && <button className="text-button" onClick={() => void openIllustrations()}>去配图选封面</button>}
               {/排版稿有/.test(issue) && <button className="text-button" onClick={() => onNavigate('layouts', { articleId: article.id })}>检查排版</button>}
             </li>)}</ul>}
             {pendingDraft && <button type="button" className="text-button" onClick={() => focusPublishStep('delivery-' + pendingDraft.id)}>去核对上次推送</button>}

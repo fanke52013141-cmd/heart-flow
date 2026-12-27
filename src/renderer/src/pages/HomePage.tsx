@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle, ArrowRight, Clock3, Flame, Image, Import, Layers,
+  AlertTriangle, ArrowRight, Clock3, Flame, Import, Layers,
   ListChecks, Newspaper, PenLine, Send, Sparkles
 } from 'lucide-react'
 import type { AccountProfileSummary, ArticleSummary, GenerationTask, ProviderSummary } from '../../../shared/contracts'
@@ -123,7 +123,6 @@ export function HomePage({ accounts, providers: _providers, onNavigate, onShowTa
                   <button className="button primary" onClick={() => onNavigate('articles', { articleId: resume.id })}><PenLine size={16} />继续写作</button>
                   <div className="home-resume-secondary">
                     <button className="button ghost compact" onClick={() => onNavigate('reviews', { articleId: resume.id })}><ListChecks size={16} />评审</button>
-                    <button className="button ghost compact" onClick={() => onNavigate('visuals', { articleId: resume.id })}><Image size={16} />配图</button>
                     <button className="button ghost compact" onClick={() => onNavigate('layouts', { articleId: resume.id })}><Newspaper size={16} />排版</button>
                     <button className="button ghost compact" onClick={() => onNavigate('publishing', { articleId: resume.id })}><Send size={16} />发布</button>
                   </div>

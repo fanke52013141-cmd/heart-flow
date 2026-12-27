@@ -5,7 +5,6 @@ import { FrameworkGenerator } from '../src/main/services/framework-generator.js'
 import { ArticleGenerator } from '../src/main/services/article-generator.js'
 import { TitleDigestService } from '../src/main/services/title-digest-service.js'
 import { ReviewService } from '../src/main/services/review-service.js'
-import { VisualStudioService } from '../src/main/services/visual-studio-service.js'
 import { ArticleLayoutService } from '../src/main/services/article-layout-service.js'
 import { WechatPublishService } from '../src/main/services/wechat-publish-service.js'
 import type { VisualAssetService } from '../src/main/services/visual-asset-service.js'
@@ -60,7 +59,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审→改稿→配图→排版→发布', () => {
+describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审→改稿→排版→发布', () => {
   it('完整链路无阻塞闭环，各环节产物落库且可溯源', async () => {
     const database = new AppDatabase(':memory:')
     ensureProvider(database)
@@ -74,7 +73,7 @@ describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审
     })
     expect(account.status).toBe('locked')
 
-    // === mock gateway 按顺序为后续 6 次 AI 调用返回响应 ===
+    // === mock gateway 按顺序为后续 5 次 AI 调用返回响应 ===
     const schema = database.getTopicSchema()
     const topicJson = JSON.stringify(Object.fromEntries(schema.map((f) => [f.name, `值-${f.name}`])))
     const frameworkXml = '<框架><标题>AI 写作时代的创作者</标题><开头>从工具与人的分工切入</开头><论点一>框架先决定读者</论点一><论点二>素材决定可信度</论点二><论点三>结构决定节奏</论点三><结尾>回到人本身</结尾></框架>'
@@ -187,19 +186,7 @@ describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审
     expect(adoptedArticle.rawMarkdown).toBe(candidate.rawMarkdown)
     expect(database.getReviewTask(reviewResult.task.id)?.status).toBe('applied')
 
-    // === 阶段 7：配图方案 ===
-    const visualStudio = new VisualStudioService(database, gateway, {} as VisualAssetService, "")
-    const visualPack = await visualStudio.plan({
-      articleId: adoptedArticle.id,
-      count: 1, cover: false, header: false, density: "standard", maxInline: 8,
-      providerId: PROVIDER_ID,
-      model: MODEL_ID
-    })
-    expect(visualPack.id).toBeDefined()
-    expect(visualPack.pictures).toHaveLength(1)
-    expect(visualPack.articleVersionId).toBe(adoptedArticle.currentVersionId)
-
-    // === 阶段 8：排版 ===
+    // === 阶段 7：排版 ===
     const layoutService = new ArticleLayoutService(database)
     const layout = layoutService.create({
       articleId: adoptedArticle.id,
@@ -212,7 +199,7 @@ describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审
     expect(layout.html).toContain('<h2')
     expect(layout.platform).toBe('wechat')
 
-    // === 阶段 9：发布到公众号草稿箱 ===
+    // === 阶段 8：发布到公众号草稿箱 ===
     // 配置微信渠道 + mock 微信 API
     database.saveWechatPublishChannel({ appId: 'wx-test-app-id', enabled: true }, Buffer.from('test-secret'))
     const keyStore = { readWechatPublishSecret: () => 'wx-test-secret' } as unknown as KeyStore
@@ -271,12 +258,11 @@ describe('INT-01 全流水线集成 - 账号→选题→框架→成稿→评审
     expect(database.listFrameworks().length).toBeGreaterThanOrEqual(1)
     expect(database.listArticles().length).toBeGreaterThanOrEqual(1)
     expect(database.listReviewTasks(article.id).length).toBeGreaterThanOrEqual(1)
-    expect(database.listVisualPacks(adoptedArticle.id).length).toBeGreaterThanOrEqual(1)
     expect(database.listArticleLayouts(adoptedArticle.id).length).toBeGreaterThanOrEqual(1)
     expect(database.listPublications().length).toBeGreaterThanOrEqual(1)
 
     // === 确认 gateway 调用次数正确（6 次 AI + 2 次微信） ===
-    expect((gateway.chat as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(6)
+    expect((gateway.chat as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(5)
 
     database.close()
   })

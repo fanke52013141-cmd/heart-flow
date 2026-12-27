@@ -37,7 +37,7 @@ interface ProvidersPageProps {
   showToast(toast: ToastState): void
 }
 
-type ProvidersPageReturnRoute = Extract<RouteId, 'accounts' | 'hotspots' | 'topics' | 'frameworks' | 'articles' | 'visuals' | 'reviews' | 'layouts' | 'publishing' | 'materials' | 'prompts'>
+type ProvidersPageReturnRoute = Extract<RouteId, 'accounts' | 'hotspots' | 'topics' | 'frameworks' | 'articles' | 'reviews' | 'layouts' | 'publishing' | 'materials' | 'prompts'>
 
 /** 配置完成后 toast 上「继续去 XX」按钮的文案 */
 const RETURN_TO_ACTION_LABEL: Partial<Record<ProvidersPageReturnRoute, string>> = {
@@ -46,7 +46,6 @@ const RETURN_TO_ACTION_LABEL: Partial<Record<ProvidersPageReturnRoute, string>> 
   topics: '继续去生成选题',
   frameworks: '继续去做框架',
   articles: '继续去写文章',
-  visuals: '继续去配图',
   reviews: '继续去评审',
   layouts: '继续去排版',
   publishing: '继续去发布',

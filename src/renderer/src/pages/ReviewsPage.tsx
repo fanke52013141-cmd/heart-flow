@@ -403,8 +403,6 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
         </div>}
         {selectedArticle && !origin && articleTasks.length > 0 && <div className="review-direct-preview">
           <span>原文 V{selectedArticle.versionCount} · 勾选只影响改稿，不会直接修改正文。</span>
-          {selectedArticle.status === 'locked' && <button className="button ghost compact" disabled={stream.active || needsSavedVersion}
-            onClick={() => onNavigate('visuals', { articleId: selectedArticle.id })}>去配图</button>}
           <button className="button secondary compact" disabled={stream.active || needsSavedVersion}
             onClick={() => onNavigate('publishing', { articleId: selectedArticle.id })}>无需改，预览发布</button>
         </div>}

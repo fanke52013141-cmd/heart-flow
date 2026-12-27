@@ -37,7 +37,7 @@ describe('Composition_Root (Req 6.1)', () => {
   it('creates every service once, including the ones IPC used to create itself', () => {
     const { container, dataPath } = build()
     const { services } = container
-    for (const name of ['titleDigestService', 'urlMaterials', 'contentImport', 'visualStudio', 'visualStudioQueue', 'articleGenerator', 'reviewService', 'wechatPublishService'] as const) {
+    for (const name of ['titleDigestService', 'urlMaterials', 'contentImport', 'articleGenerator', 'reviewService', 'wechatPublishService'] as const) {
       expect(services[name]).toBeTruthy()
     }
     expect(container.imagesDir).toBe(join(dataPath, 'images'))
