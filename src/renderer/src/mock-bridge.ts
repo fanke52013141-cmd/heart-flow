@@ -350,6 +350,7 @@ function createMockBridge(): MoliuApi {
     writingSkills: {
       list: async () => [],
       add: async () => { throw new Error('请在桌面应用中添加写作 Skill') },
+      setGenre: async () => { throw new Error('请在桌面应用中设置适用文体') },
       remove: async () => { throw new Error('请在桌面应用中删除写作 Skill') }
     },
     prompts: {
@@ -421,6 +422,9 @@ function createMockBridge(): MoliuApi {
         if (index >= 0) demoBindings.splice(index, 1)
         return void_()
       },
+      preferences: async () => [],
+      savePreference: async () => { throw new Error('请在桌面应用中记录偏好') },
+      togglePreference: async () => { throw new Error('请在桌面应用中管理偏好') },
       listMemories: () => Promise.resolve(demoMemories),
       addMemory: (input: { profileId: string; insight: string; action?: string; source?: string; memoryDate?: string }) => {
         const insight = input.insight.trim()
@@ -568,6 +572,9 @@ function createMockBridge(): MoliuApi {
       onStream: () => () => undefined
     },
     articles: {
+      analysePlan: async () => { throw Error('请在桌面应用中分析') },
+      quality: async () => [],
+      rate: async () => { throw Error('请在桌面应用中评分') },
       getSummary: async (id: string) => {
         const article = previewArticles.find(item => item.id === id)
         return article ? previewArticleSummary(article) : null

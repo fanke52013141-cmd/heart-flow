@@ -1,3 +1,4 @@
+import { usePlan } from '../components/EditorialPlan'
 import { MaterialContextPreview } from '../components/MaterialContextPreview'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -47,9 +48,9 @@ export function FrameworksPage({
   const [materials, setMaterials] = useState<Material[]>([])
   // 设置按当前账号隔离，补充主题和素材按选题隔离。换页后只恢复同一个创作上下文。
   const settings = useEditorialDraft('framework-settings:' + (currentAccountId ?? 'none'), {
-    templateId: '', topicId: 'auto', accountId: currentAccountId ?? '', count: 3, research: true, useSkill: false
+    templateId: '', topicId: 'auto', accountId: currentAccountId ?? '', count: 3, research: true, useSkill: false, verifySkill: false
   })
-  const { count, research, useSkill } = settings.value
+  const { count, research, useSkill, verifySkill } = settings.value
   const accountId = resolveAccountSelection({ current: settings.value.accountId, accounts, currentAccountId, initialized: settings.stored }).accountId
   const templateId = templates.find(item => item.id === settings.value.templateId)?.id ??
     templates.find(item => item.isDefault)?.id ?? templates[0]?.id ?? ''
@@ -82,6 +83,8 @@ export function FrameworksPage({
   const models = useMemo(() => availableModels(providers), [providers])
   const [modelTarget, setModelTarget] = useModelTarget(models, undefined, 'framework.generate')
   const usableMaterials = useMemo(() => materials.filter((material) => material.kind !== 'image'), [materials])
+  const planning = usePlan('framework:' + accountId + ':' + (topicId || 'manual'),
+    [linkedTitle, manualTopic].filter(Boolean).join('\n'), usableMaterials, materialIds, decodeModelTarget(modelTarget))
   const selectedTemplate = templates.find((template) => template.id === templateId)
 
   async function refresh(): Promise<void> {
@@ -137,8 +140,8 @@ export function FrameworksPage({
     try {
       const result = await stream.run(() => window.moliu.frameworks.generate({
         templateId, topicId: topicId || undefined, accountId: accountId || undefined,
-        materialIds: [...materialIds], manualTopic: manualTopic.trim() || undefined,
-        providerId: target.providerId, model: target.modelId, count, research, useSkill
+        ...planning.fields, materialIds: [...materialIds], manualTopic: manualTopic.trim() || undefined,
+        providerId: target.providerId, model: target.modelId, count, research, useSkill, verifySkill: useSkill && verifySkill
       }), { onCandidateComplete: () => { void refresh().catch(() => undefined) } })
       await refresh()
       setLastFailed(result.failed)
@@ -178,7 +181,7 @@ export function FrameworksPage({
   async function createManual(topic: string, sectionNames: string[], chosenTemplateId: string): Promise<void> {
     try {
       const framework = await window.moliu.frameworks.save({
-        materialIds: [...materialIds], topicId: topicId || undefined, templateId: chosenTemplateId || undefined, manualTopic: topic.trim(),
+        ...(topic.trim() === (manualTopic.trim() || linkedTitle || '') ? planning.fields : {}), materialIds: [...materialIds], topicId: topicId || undefined, templateId: chosenTemplateId || undefined, manualTopic: topic.trim(),
         status: 'draft', accountId: accountId || undefined,
         sections: sectionNames.map((name) => ({ name, content: '' }))
       })
@@ -226,14 +229,16 @@ export function FrameworksPage({
         }}
         onNavigate={route => onNavigate(route, { returnTo: 'frameworks' })}
       />
-      <MaterialContextPreview ids={materialIds} query={topics.find(topic => topic.id === topicId)?.seedKeyword ?? manualTopic} baseText={manualTopic} providerId={decodeModelTarget(modelTarget)?.providerId} model={decodeModelTarget(modelTarget)?.modelId} />
+      {planning.form}
+      <MaterialContextPreview purposes={planning.fields.purposes} ids={materialIds} query={topics.find(topic => topic.id === topicId)?.seedKeyword ?? manualTopic} baseText={manualTopic} providerId={decodeModelTarget(modelTarget)?.providerId} model={decodeModelTarget(modelTarget)?.modelId} />
       <details className="framework-advanced">
         <summary>生成选项 · {models.find(({ provider, model }) => encodeModelTarget(provider.id, model.modelId) === modelTarget)?.model.displayName ?? '未选择模型'} · {count} 个 · 预研{research ? '开启' : '关闭'}{useSkill ? ' · 多轮对抗开启' : ''}</summary>
         <label className="field"><span>连接与模型</span><Select value={modelTarget} onChange={setModelTarget} placeholder="选择模型" options={[{ value: '', label: '选择模型' }, ...models.map(({ provider, model }) => ({ value: encodeModelTarget(provider.id, model.modelId), label: model.displayName, hint: provider.displayName }))]} ariaLabel="连接与模型" /></label>
       <footer>
         <div className="field framework-count"><span className="field-label">数量</span><Segmented ariaLabel="生成数量" value={String(count)} onChange={(value) => settings.patch({ count: Number(value) })} options={[1, 2, 3].map((value) => ({ value: String(value), label: `${value} 个` }))} /></div>
         <label className="field framework-research"><span className="field-label">深度预研</span><span className="check-line"><input type="checkbox" checked={research} onChange={(event) => settings.patch({ research: event.target.checked })} />联网补充资料（未配置搜索模型时跳过）</span></label>
-        <label className="field framework-research"><span className="field-label">多轮对抗 Skill</span><span className="check-line"><input type="checkbox" checked={useSkill} onChange={(event) => settings.patch({ useSkill: event.target.checked })} />自动审查并改写初稿（额外调用 1–2 次）</span></label>
+        <label className="field framework-research"><span className="field-label">多轮对抗 Skill</span><span className="check-line"><input type="checkbox" checked={useSkill} onChange={(event) => settings.patch({ useSkill: event.target.checked })} />审查并提出重构建议（每个框架额外调用 1–2 次）</span></label>
+        {useSkill && <label className="field framework-research"><span className="field-label">逐项复检</span><span className="check-line"><input type="checkbox" checked={Boolean(verifySkill)} onChange={event => settings.patch({ verifySkill: event.target.checked })} />重构有变化时再调用 1 次。全部通过才采用，否则保留初版，在轨迹中查看建议稿。</span></label>}
         <button className="button ghost compact" onClick={() => setTemplateEditor('new')}><Plus size={16} />新建模板</button>
       </footer>
       </details>
@@ -250,7 +255,16 @@ export function FrameworksPage({
       {lastSkillTrace && lastSkillTrace.length > 0 && (
         <details className="editorial-input-summary">
           <summary>框架多轮对抗 Skill 轨迹（{lastSkillTrace.length} 步）</summary>
-          {lastSkillTrace.map((step, index) => <p key={index}><strong>{step.phase}</strong>：{step.summary}</p>)}
+          {lastSkillTrace.map((step, index) => <div key={index}>
+            <p><strong>框架 {step.candidateIndex} · {step.phase}</strong>　{step.summary}</p>
+            {step.checks?.map(item => <p className="micro-copy" key={item.id}>
+              {item.id} · {{ fixed: '已解决', open: '未解决', unknown: '待核' }[item.state]}　{item.issue}
+              {item.quote && <>　{item.section}「{item.quote}」</>}{item.reason && <>　{item.reason}</>}
+            </p>)}
+            {step.proposal && <details><summary>查看未采纳的重构建议</summary>
+              {step.proposal.map(section => <p key={section.name}><strong>{section.name}</strong>　{section.content}</p>)}
+            </details>}
+          </div>)}
         </details>
       )}
       {lastFailed.length > 0 && !stream.active && (

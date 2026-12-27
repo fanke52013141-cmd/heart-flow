@@ -1,7 +1,9 @@
+import { applicablePreferences, preferenceText } from '../../shared/editing-preferences.js'
+import { checkEvidenceSources, makeSnapshot, articleBrief, savedOutline, keepLines, selectedSkills, writingRules, type EditorialSnapshot } from './editorial-context-builder.js'
 import { WRITING_SKILLS_SETTING } from '../repositories/settings-catalog.js'
 import { frameworkIssue, writingOutline } from '../../shared/editorial-context.js'
 import { currentGenerationId } from './task-runner.js'
-import { buildMaterialContext, contextBudget, modelOutputTokens } from './material-context.js'
+import { buildMaterialContext, contextBudget, fitOutput, modelOutputTokens } from './material-context.js'
 import { escapeXml, serializeAccountXml } from '../../shared/domain.js'
 import type {
   Article,
@@ -57,6 +59,9 @@ export function hasExperienceClaim(markdown: string): boolean {
 }
 
 interface PreparedArticleRequest {
+  preferenceIds?: string[]
+  snapshot?: EditorialSnapshot
+  revisionItems?: Article['revisionItems']
   reviewTaskId?: string
   maxTokens?: number
   input: GenerateArticlesInput | ReviseArticleInput
@@ -89,56 +94,72 @@ export class ArticleGenerator {
     const total = input.count
     const accountXml = account
       ? serializeAccountXml(account.fields, account.redlines, {
-          memories: account.memories,
-          samples: account.styleSamples
+          memories: account.memories, memoryLimit: 4,
+          samples: account.styleSamples, sampleCharBudget: 1600
         })
       : ''
-    const skills = this.database.settings.read(WRITING_SKILLS_SETTING)
-    const systemPrompt = [withEvidenceRules(this.prompts.render('article.generate')), ...skills.map(skill =>
-      `<写作Skill 名称="${escapeXml(skill.name)}">
-${escapeXml(skill.content)}
-</写作Skill>`
-    )].join('\n\n')
-    const baseText = systemPrompt + accountXml + outline
-    const evidence = buildMaterialContext(this.database, materials, outline, contextBudget(this.database, input.providerId, input.model, baseText))
+    const skills = selectedSkills(this.database.settings.read(WRITING_SKILLS_SETTING), input.writingSkillIds, input.brief?.genre)
+    const snapshot = makeSnapshot(this.database, input.brief ?? {}, manualOutline, skills, framework, account)
+    const preferences = account ? applicablePreferences(this.database.workflow.preferences(account.id), 'write', snapshot.brief.genre) : []
+    const requirements = [articleBrief(snapshot, 'write'), preferenceText(preferences)].filter(Boolean).join('\n')
+    const systemPrompt = [withEvidenceRules(this.prompts.render('article.generate')), writingRules(skills)].filter(Boolean).join('\n\n')
+    const baseText = systemPrompt + accountXml + requirements + outline
+    const maxTokens = fitOutput(this.database, input.providerId, input.model, baseText, 16_000, materials.length > 0)
+    const evidence = buildMaterialContext(this.database, materials,
+      [input.brief?.plan?.claim, input.brief?.question, outline].filter(Boolean).join('\n'),
+      contextBudget(this.database, input.providerId, input.model, baseText, maxTokens), input.brief?.purposes)
     const requestId = this.database.workflow.createRequest('generate', {
-      maxTokens: modelOutputTokens(this.database, input.providerId, input.model, 16_000), evidence, references: this.referenceSnapshot(framework, account, materials),
+      snapshot, preferenceIds: preferences.map(item => item.id),
+      maxTokens, evidence, references: this.referenceSnapshot(framework, account, materials),
       input, save: { frameworkId: framework?.id, accountId: account?.id, materialIds: materials.map(item => item.id), manualOutline, status: 'draft', source: 'generate', rawMarkdown: '' },
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: [accountXml || '<账号定位>未选择</账号定位>', outline, evidence.text].join('\n\n') }]
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: [accountXml || '<账号定位>未选择</账号定位>', requirements, outline, evidence.text].filter(Boolean).join('\n\n') }]
     } satisfies PreparedArticleRequest, '按框架写作', total, undefined, currentGenerationId('articles'))
     const work = Array.from({ length: total }, (_, index) => this.executePrepared(requestId, index + 1, total, onStream, signal))
     return { ...await collect(work), requestId }
   }
 
-  async revise(input: ReviseArticleInput, onStream?: (event: StreamEvent) => void, signal?: AbortSignal, reviewTaskId?: string): Promise<ReviseArticleResult> {
+  async revise(input: ReviseArticleInput, onStream?: (event: StreamEvent) => void, signal?: AbortSignal, reviewTaskId?: string, revisionItems?: Article['revisionItems']): Promise<ReviseArticleResult> {
     const article = this.database.getArticle(input.articleId)
     if (!article) throw new Error('待修改成稿不存在')
     if (input.expectedVersionId && input.expectedVersionId !== article.currentVersionId) throw new Error('文章已有新版本，请重新加载后改稿')
     const instruction = input.instruction.trim()
     if (!instruction) throw new Error('请填写修改指令')
     const account = this.resolveAccount(article.accountId)
+    const snapshot = this.database.workflow.getArticleBrief(article.currentVersionId)
+    const preferences = account ? applicablePreferences(this.database.workflow.preferences(account.id), 'revise', snapshot?.brief.genre, article.id) : []
+    const requirements = [articleBrief(snapshot, 'revise'), preferenceText(preferences)].filter(Boolean).join('\n')
     const framework = input.alignFramework && article.frameworkId
       ? this.database.getFramework(article.frameworkId) : null
     if (input.alignFramework && article.frameworkId && !framework) throw new Error('关联框架已被删除，无法按框架对齐')
-    const issue = framework && frameworkIssue(framework.sections)
+    const issue = !snapshot && framework && frameworkIssue(framework.sections)
     if (issue) throw new Error(issue)
-    const outline = input.alignFramework ? writingOutline(framework?.rawXml, article.manualOutline) : ''
+    const outline = input.alignFramework ? savedOutline(snapshot, article, framework) : ''
     const total = input.count
     if (input.revisionMode === 'new-version' && total !== 1) throw new Error('在当前文章生成版本时，只能生成一个结果')
-    const evidence = this.database.workflow.getEvidence<import('../../shared/contracts.js').MaterialContext>(article.currentVersionId) ?? buildMaterialContext(this.database, this.resolveMaterials(article.materialIds), instruction)
+    const evidence = this.database.workflow.getEvidence<import('../../shared/contracts.js').MaterialContext>(article.currentVersionId) ?? buildMaterialContext(this.database, this.resolveMaterials(article.materialIds), instruction, 16_000, snapshot?.brief.purposes)
     const accountXml = account
       ? serializeAccountXml(account.fields, account.redlines, {
-          memories: account.memories,
-          samples: account.styleSamples
+          memories: account.memories, memoryLimit: 2,
+          samples: account.styleSamples, sampleCharBudget: 600
         })
       : ''
     const systemPrompt = withEvidenceRules(this.prompts.render('article.revise'))
-    contextBudget(this.database, input.providerId, input.model, systemPrompt + (input.baseMarkdown?.trim() || article.rawMarkdown) + instruction + outline + accountXml + evidence.text)
+    const userContent = [
+      accountXml || '<账号定位>未选择</账号定位>', requirements,
+      '<原稿>\n' + escapeXml(input.baseMarkdown?.trim() || article.rawMarkdown) + '\n</原稿>',
+      '<修改指令>\n' + escapeXml(instruction) + '\n</修改指令>',
+      outline || '<框架>未要求对齐</框架>', evidence.text
+    ].filter(Boolean).join('\n\n')
+    const maxTokens = fitOutput(this.database, input.providerId, input.model, systemPrompt + userContent, 16_000)
+    const references = this.referenceSnapshot(framework, account, this.resolveMaterials(article.materialIds))
+    if (snapshot?.frameworkVersionId) for (const ref of references) {
+      if (ref.sourceType === 'framework') ref.sourceVersionId = snapshot.frameworkVersionId
+    }
     const requestId = this.database.workflow.createRequest('revise', {
-      reviewTaskId,
-      maxTokens: modelOutputTokens(this.database, input.providerId, input.model, 16_000), evidence, references: this.referenceSnapshot(framework, account, this.resolveMaterials(article.materialIds)),
+      reviewTaskId, revisionItems, snapshot: snapshot ?? undefined, preferenceIds: preferences.map(item => item.id),
+      maxTokens, evidence, references,
       input, article, save: { frameworkId: article.frameworkId, accountId: article.accountId, materialIds: article.materialIds, manualOutline: article.manualOutline, status: 'draft', source: 'revise', instruction, rawMarkdown: '' },
-      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: [accountXml || '<账号定位>未选择</账号定位>', `<原稿>\n${escapeXml(input.baseMarkdown?.trim() || article.rawMarkdown)}\n</原稿>`, `<修改指令>\n${escapeXml(instruction)}\n</修改指令>`, outline || '<框架>未要求对齐</框架>', evidence.text].join('\n\n') }]
+      messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: userContent }]
     } satisfies PreparedArticleRequest, article.rawMarkdown.match(/^#\s+(.+)$/m)?.[1] ?? '改稿', total, article.id, currentGenerationId('articles'))
     const work = Array.from({ length: total }, (_, index) => this.executePrepared(requestId, index + 1, total, onStream, signal))
     return { ...await collect(work), requestId }
@@ -159,8 +180,7 @@ ${escapeXml(skill.content)}
     const account = this.resolveAccount(article.accountId)
     const accountXml = account
       ? serializeAccountXml(account.fields, account.redlines, {
-          memories: account.memories,
-          samples: account.styleSamples
+          samples: account.styleSamples, sampleCharBudget: 400
         })
       : '<账号定位>未选择</账号定位>'
     const headings = base
@@ -172,7 +192,8 @@ ${escapeXml(skill.content)}
     const afterContext = base.slice(end, Math.min(base.length, end + 400)).trim()
     const systemPrompt = withEvidenceRules(this.prompts.render('article.revise-selection'))
     const userContent = [
-      accountXml,
+      accountXml, articleBrief(this.database.workflow.getArticleBrief(article.currentVersionId), 'selection'),
+      account ? preferenceText(applicablePreferences(this.database.workflow.preferences(account.id), 'revise', article.briefSummary?.genre, article.id)) : '',
       headings ? `<文章目录>\n${escapeXml(headings)}\n</文章目录>` : '',
       beforeContext ? `<上文语境>\n${escapeXml(beforeContext)}\n</上文语境>` : '',
       `<待改写片段>\n${escapeXml(originalText)}\n</待改写片段>`,
@@ -232,8 +253,8 @@ ${escapeXml(skill.content)}
     const snapshot = this.database.workflow.getRequestInput<PreparedArticleRequest>(requestId)
     // 人工确认只另存，绝不将部分生成结果写回原稿。
     return this.database.atomic(() => {
-      const article = this.database.saveArticle({ ...snapshot.save, rawMarkdown: markdown, source: 'manual' })
-      if (snapshot.reviewTaskId) this.database.workflow.linkReviewCandidate(article.id, snapshot.reviewTaskId)
+      const article = this.database.saveArticle({ ...snapshot.save, rawMarkdown: markdown, source: 'manual' }, { snapshot: snapshot.snapshot })
+      if (snapshot.reviewTaskId) this.database.workflow.linkReviewCandidate(article.id, snapshot.reviewTaskId, snapshot.revisionItems)
       if (snapshot.evidence) this.database.workflow.saveEvidence(article.currentVersionId, snapshot.evidence)
       for (const reference of snapshot.references ?? []) this.database.createArtifactReference({ ...reference, targetId: article.id })
       const original = snapshot.article
@@ -247,7 +268,7 @@ ${escapeXml(skill.content)}
     if (!result?.content || result.completion === 'blocked') throw new Error('该结果无法续写，请调整要求后重新生成')
     const snapshot = this.database.workflow.getRequestInput<PreparedArticleRequest>(requestId)
     const continued: PreparedArticleRequest = { ...snapshot, input: { ...snapshot.input, ...('articleId' in snapshot.input ? { revisionMode: 'new-candidates' as const } : {}), count: 1 }, messages: [...snapshot.messages, { role: 'assistant', content: result.content }, { role: 'user', content: '请补完上述未完成内容，输出一份完整的 Markdown 文章（包括原标题和已有正文），不要重复段落。不要仅输出新增部分。' }] }
-    contextBudget(this.database, continued.input.providerId, continued.input.model, continued.messages.map(message => message.content).join(''))
+    continued.maxTokens = fitOutput(this.database, continued.input.providerId, continued.input.model, continued.messages.map(message => message.content).join(''), snapshot.maxTokens ?? 16_000)
     const nextId = this.database.workflow.createRequest('articleId' in snapshot.input ? 'revise' : 'generate', continued, '续写 · ' + (this.database.workflow.getCreationRequest(requestId)?.title ?? ''), 1, snapshot.article?.id, currentGenerationId('articles'))
     return { ...await collect([this.executePrepared(nextId, 1, 1, onStream, signal)]), requestId: nextId }
   }
@@ -266,6 +287,16 @@ ${escapeXml(skill.content)}
     onStream?.({ phase: 'start', index: index - 1, total })
     let lastPersisted = 0
     try {
+      // 失败重试和续写可能发生在原始资料被删除之后。
+      if (prepared.save.accountId && !this.database.getAccount(prepared.save.accountId))
+        throw new Error('原任务账号已删除，请重新选择账号后新建任务')
+      checkEvidenceSources(this.database, prepared.evidence, prepared.save.materialIds)
+      if (prepared.preferenceIds?.length && prepared.save.accountId) {
+        const active = applicablePreferences(this.database.workflow.preferences(prepared.save.accountId),
+          prepared.article ? 'revise' : 'write', prepared.snapshot?.brief.genre, prepared.article?.id)
+        if (prepared.preferenceIds.some(id => !active.some(item => item.id === id)))
+          throw new Error('原任务使用的表达偏好已停用或更改，请按当前偏好新建任务')
+      }
       // 重试、续写沿用原评审快照，不在新版本上套用旧建议。
       if (prepared.reviewTaskId) {
         const task = this.database.getReviewTask(prepared.reviewTaskId)
@@ -309,15 +340,16 @@ ${escapeXml(skill.content)}
       const current = original ? this.database.getArticle(original.id) : null
       if (original && !current) throw new Error('原文章已删除，生成内容已保留')
       const unchanged = current?.currentVersionId === original?.currentVersionId && (original ? this.database.workflow.getDraft(original.id)?.revision ?? 0 : 0) === (revise?.draftRevision ?? 0)
-      const targetId = revise?.revisionMode === 'new-version' && unchanged ? original?.id : undefined
+      const lostKeep = keepLines(prepared.snapshot?.brief).filter(text => !markdown.includes(text))
+      const targetId = revise?.revisionMode === 'new-version' && unchanged && !lostKeep.length ? original?.id : undefined
       const article = this.database.atomic(() => {
         const article = this.database.saveArticle({ ...prepared.save, id: targetId, rawMarkdown: markdown, providerId: response.providerId, model: response.model,
-          expectedVersionId: targetId ? original?.currentVersionId : undefined, draftRevision: targetId ? revise?.draftRevision : undefined })
-        if (prepared.reviewTaskId) this.database.workflow.linkReviewCandidate(article.id, prepared.reviewTaskId)
+          expectedVersionId: targetId ? original?.currentVersionId : undefined, draftRevision: targetId ? revise?.draftRevision : undefined }, { snapshot: prepared.snapshot })
+        if (prepared.reviewTaskId) this.database.workflow.linkReviewCandidate(article.id, prepared.reviewTaskId, prepared.revisionItems)
         if (prepared.evidence) this.database.workflow.saveEvidence(article.currentVersionId, prepared.evidence)
         for (const reference of prepared.references ?? []) this.database.createArtifactReference({ ...reference, targetId: article.id })
         if (original && !targetId) this.database.createArtifactReference({ sourceType: 'article', sourceId: original.id, sourceVersionId: original.currentVersionId, sourceStatusSnapshot: original.status, targetType: 'article', targetId: article.id })
-        state = { ...state, status: 'succeeded', content: markdown, articleId: article.id, message: [revise?.revisionMode === 'new-version' && !targetId ? '原文章或工作草稿已变化，已安全另存为备选稿，请比较后采纳' : '', state.completion === 'unverified' ? '未确认结束标记，请核对内容是否完整' : '', claimNotice, ...normalized.notes, polishSummary].filter(Boolean).join('；') }
+        state = { ...state, status: 'succeeded', content: markdown, articleId: article.id, message: [lostKeep.length ? '缺少 ' + lostKeep.length + ' 条逐字保留内容，请对照本篇要求检查' : '', revise?.revisionMode === 'new-version' && !unchanged ? '原文章或工作草稿已变化，已安全另存为备选稿，请比较后采纳' : '', state.completion === 'unverified' ? '未确认结束标记，请核对内容是否完整' : '', claimNotice, ...normalized.notes, polishSummary].filter(Boolean).join('；') }
         this.database.workflow.saveCreationResult(requestId, state)
         return this.database.getArticle(article.id)!
       })
@@ -330,23 +362,31 @@ ${escapeXml(skill.content)}
     }
   }
 
-  /** 文风体检与事实线索多轮自动修正：把确定性体检 + 无依据数字提示交给当前模型改写并复检 */
+  /** 文风体检只改表达。保留本篇约束，不将素材缺少同字串作为改写指令。 */
   private async polishCandidate(prepared: PreparedArticleRequest, markdown: string, signal?: AbortSignal): Promise<{ markdown: string; summary: string }> {
     const outcome = await polishMarkdown(markdown, {
       evidenceFragments: prepared.evidence?.fragments,
+      keep: keepLines(prepared.snapshot?.brief),
       callRevise: async (base, instruction) => {
+        const system = withEvidenceRules(this.prompts.render('article.revise'))
+        const user = [
+          prepared.snapshot?.accountRules, articleBrief(prepared.snapshot, 'polish'),
+          '<原稿>\n' + escapeXml(base) + '\n</原稿>', '<修改指令>\n' + escapeXml(instruction) + '\n</修改指令>'
+        ].filter(Boolean).join('\n\n')
+        const maxTokens = fitOutput(this.database, prepared.input.providerId, prepared.input.model, system + user, prepared.maxTokens ?? 16_000)
         const response = await callModelWithFallback(this.gateway, {
           providerId: prepared.input.providerId,
           model: prepared.input.model,
-          maxTokens: prepared.maxTokens ?? 16_000,
+          maxTokens,
           temperature: 0.4,
           jsonMode: false,
           signal,
           messages: [
-            { role: 'system', content: withEvidenceRules(this.prompts.render('article.revise')) },
-            { role: 'user', content: [`<原稿>\n${escapeXml(base)}\n</原稿>`, `<修改指令>\n${escapeXml(instruction)}\n</修改指令>`].join('\n\n') }
+            { role: 'system', content: system },
+            { role: 'user', content: user }
           ]
         }, { signal })
+        if (contentCompletion(response.content, response.finishReason) !== 'complete') throw new Error('润色结果不完整')
         return response.content
       }
     })

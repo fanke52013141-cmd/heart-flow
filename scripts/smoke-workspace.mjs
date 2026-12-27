@@ -47,7 +47,7 @@ try {
   await window.getByRole('button', { name: /导入粘贴内容/ }).click()
   await window.getByText('粘贴稿已保存为本地草稿').waitFor({ timeout: 15_000 })
   await window.getByRole('button', { name: NOTE }).first().waitFor()
-  await window.locator('.fact-check-panel > summary').click()
+  await window.locator('.fact-check-panel > summary').filter({ hasText: '事实核对' }).click()
   // 卡片的上下文摘要也可能包含「2025 年」，必须按线索 token 本身锁定到对应卡片
   const fact = window.locator('.fact-check-list article').filter({ has: window.locator('strong', { hasText: '2025 年' }) }).first()
   const confirmed = fact.getByRole('checkbox', {name:'我已人工核对'})
@@ -85,8 +85,15 @@ try {
     const html = await window.moliu.app.exportArticle({ articleId: id, format: 'html', targetDir: `${dir}/out` })
     let escaped = ''
     try { await window.moliu.app.exportArticle({ articleId: id, format: 'markdown', targetDir: outside }) } catch (error) { escaped = error instanceof Error ? error.message : String(error) }
-    return { markdown: markdown.path, html: html.path, escaped }
+    const current = await window.moliu.articles.get(id)
+    const handoff = await window.moliu.app.exportArticle({ articleId: id, expectedVersionId: current.currentVersionId, format: 'handoff', targetDir: `${dir}/out` })
+    return { markdown: markdown.path, html: html.path, escaped, handoff }
   }, { dir: userDataDir, outside: resolve(tmpdir()), id: articleId })
+  if (!exported.handoff.path || !inside(userDataDir, exported.handoff.path)) throw Error('母稿包位置有误')
+  const meta = JSON.parse(await readFile(resolve(exported.handoff.path, 'handoff.json'), 'utf8'))
+  if (meta.articleId !== articleId || meta.status !== 'draft' || meta.publishAuthorized !== false || !meta.pending.length)
+    throw Error('待核稿错误标定或缺少待核说明')
+  if (!(await readFile(resolve(exported.handoff.path, 'article.md'), 'utf8')).includes(IMPORTED_BODY)) throw Error('母稿正文缺失')
   if (!exported.markdown || !exported.html) throw new Error('导出未返回文件路径')
   if (!inside(userDataDir, exported.markdown) || !inside(userDataDir, exported.html)) throw new Error('导出写到了数据目录之外')
   if (!(await readFile(exported.markdown, 'utf8')).includes(IMPORTED_BODY)) throw new Error('导出的 Markdown 内容不完整')

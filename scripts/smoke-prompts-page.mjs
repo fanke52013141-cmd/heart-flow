@@ -54,6 +54,18 @@ try {
   const writingSkills = page.getByRole('region', { name: '写作 Skill' })
   await writingSkills.getByRole('button', { name: '添加 Skill', exact: true }).scrollIntoViewIfNeeded()
   if (!await writingSkills.getByRole('button', { name: '添加 Skill', exact: true }).isVisible()) throw new Error('窄窗口下写作 Skill 操作不可见')
+  await writingSkills.getByLabel('Skill 名称').fill('术语边界')
+  await writingSkills.getByLabel('新规则适用文体').click()
+  await page.getByRole('option', { name: '知识讲解' }).click()
+  await writingSkills.getByLabel('Skill 正文').fill('解释概念时加入一个反例。')
+  await writingSkills.getByRole('button', { name: '添加 Skill', exact: true }).click()
+  const scope = writingSkills.getByLabel('术语边界的适用文体')
+  await scope.waitFor({ timeout: 5000 })
+  if (!(await scope.innerText()).includes('知识讲解')) throw new Error('新规则未保存文体')
+  await scope.click()
+  await page.getByRole('option', { name: '通用规则' }).click()
+  await page.waitForFunction(async () => (await window.moliu.writingSkills.list()).some(rule =>
+    rule.name === '术语边界' && !rule.genre && rule.content === '解释概念时加入一个反例。'))
   console.log('Prompts page smoke passed: unsaved switch, version save, cancel rollback and example import')
 } finally {
   await application.close()

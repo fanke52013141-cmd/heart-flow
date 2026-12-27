@@ -1,3 +1,4 @@
+import { editorRoles } from '../../../shared/editorial-quality'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Check, ClipboardList, FileText, FileUp, MoreHorizontal, Plus, RotateCcw, UsersRound, Sparkles, X
@@ -24,7 +25,7 @@ import { useWorkDraft } from '../hooks/useWorkDraft'
 import { SavedVersionGate } from '../components/SavedVersionGate'
 import { SourceBadge } from '../components/SourceBadge'
 import { CandidateComparisonDialog, readCandidatePair, type CandidatePair } from '../components/CandidateComparisonDialog'
-import { selectedReviewProblems } from '../../../shared/review-revision'
+import { canBatchSelect, selectedReviewProblems } from '../../../shared/review-revision'
 import { isReviewBaselineStale } from '../../../shared/creation-state'
 
 interface ReviewsPageProps {
@@ -72,6 +73,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
   const { confirm, ConfirmPortal } = useConfirm()
   const stream = useGenerationStream('reviews')
   const [articles, setArticles] = useState<ArticleSummary[]>([])
+  const [installing, setInstalling] = useState(false)
   const [roles, setRoles] = useState<ReviewRole[]>([])
   const [tasks, setTasks] = useState<ReviewTask[]>([])
   const [articleId, setArticleId] = useState('')
@@ -301,7 +303,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
     try {
       await window.moliu.reviews.setProblemsAdopted(task.id, adopted)
       await refreshTasks(task.articleId)
-      showToast({ type: 'success', message: adopted ? '已全部选择，原文未改动' : '已全部忽略，改稿时不会带上这些意见' })
+      showToast({ type: 'success', message: adopted ? '已选择普通表达建议，其他意见需逐条勾选' : '已全部忽略，改稿时不会带上这些意见' })
     } catch (error) {
       await refreshTasks(task.articleId).catch((reloadError) => showToast({ type: 'error', message: `评审结果刷新失败：${errorMessage(reloadError)}` }))
       showToast({ type: 'error', message: `批量操作未生效：${errorMessage(error)}` })
@@ -360,6 +362,24 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
           <label className="field"><span title="角色未指定模型时使用">默认模型</span>
             <Select value={modelTarget} onChange={setModelTarget} ariaLabel="模型" options={models.map(({ provider, model }) => ({ value: encodeModelTarget(provider.id, model.modelId), label: model.displayName, hint: provider.displayName }))} />
           </label>
+          <details className="editorial-input-summary">
+            <summary>专业编辑 · 选择要添加的角色</summary>
+            <p className="micro-copy">按需添加，添加后仍需勾选。每多勾选一名角色都会增加评审用量。</p>
+            {editorRoles.map(([name, prompt], index) => {
+              const title = '专业编辑·' + name
+              const exists = roles.some(role => role.name === title)
+              return <p key={name}><button className="text-button" disabled={installing || exists} type="button" onClick={async () => {
+                setInstalling(true)
+                try {
+                  const saved = await window.moliu.reviews.saveRole({ name: title, dimensions: [name], extractionTag: '评审意见',
+                    extractionOccurrence: 'last', sortOrder: 30 + index,
+                    systemPrompt: prompt + '只报告能定位的问题，说明依据、影响和最小修改。无法确认时指出缺口，不虚构引文。' })
+                  setRoles(current => [...current, saved])
+                } catch (reason) { showToast({type: 'error', message: errorMessage(reason)}) }
+                finally { setInstalling(false) }
+              }}>{exists ? '已添加' : '添加'} · {name}</button>　{prompt}</p>
+            })}
+          </details>
           <div className="review-role-options">
             <span className="review-role-title">评审角色<span className="field-required-mark">必选</span></span>
             {roles.length ? roles.map((role) => (
@@ -437,8 +457,8 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
                   </details>
                 )}
                 {editable && allProblemsCount(task) > 0 && (
-                  <button className="button secondary compact" disabled={blocked || selectedCount === allProblemsCount(task)} onClick={() => void setTaskAdopted(task, true)}>
-                    全部选择
+                  <button className="button secondary compact" disabled={blocked || !task.opinions.some(op => op.problems.some(p => !p.adopted && canBatchSelect(p)))} onClick={() => void setTaskAdopted(task, true)}>
+                    选择普通建议
                   </button>
                 )}
               </header>
@@ -488,6 +508,9 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
                         </div>
                         <strong>{problem.issue}</strong>
                         <small>建议：{problem.suggestion}</small>
+                        {!problem.isManual && !canBatchSelect(problem) && problem.reviewKind !== 'fact' && <small>
+                          {problem.reviewKind === 'stance' ? '作者立场' : problem.reviewKind === 'inference' ? '推断边界' : '需要核对'} · 请逐条决定是否修改
+                        </small>}
                         {problem.reviewKind === 'fact' && <small>事实意见 · {problem.evidence?.status === 'source-matched' ? '依据摘录与本地素材匹配，仍需人工判断' : '缺少可核对的出处，待核查'}</small>}
                         {problem.anchor && <small>原文：{problem.anchor}</small>}
                         {problem.evidence?.excerpt && <small>依据「{problem.evidence.title}」：{problem.evidence.excerpt}</small>}

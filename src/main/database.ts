@@ -1,3 +1,5 @@
+import type { EditorialSnapshot } from './services/editorial-context-builder.js'
+import { canBatchSelect } from '../shared/review-revision.js'
 import { frameworkIssue } from '../shared/editorial-context.js'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
@@ -1868,7 +1870,7 @@ export class AppDatabase {
   listFrameworks(): Framework[] {
     const rows = this.db.prepare(`SELECT f.*,v.sections_json,v.raw_xml,v.provider_id,v.model,(SELECT COUNT(*) FROM framework_versions x WHERE x.framework_id=f.id) version_count FROM frameworks f JOIN framework_versions v ON v.id=f.current_version_id ORDER BY f.updated_at DESC`).all() as unknown as FrameworkRow[]
     return rows.map((row) => ({
-      ...mapFramework(row),
+      ...mapFramework(row), ...this.workflow.frameworkPlan(row.current_version_id),
       importSource: this.getArtifactImportSource('framework', row.id),
       references: this.listArtifactReferencesForTarget('framework', row.id)
     }))
@@ -1876,7 +1878,7 @@ export class AppDatabase {
   getFramework(id: string): Framework | null {
     const row = this.db.prepare(`SELECT f.*,v.sections_json,v.raw_xml,v.provider_id,v.model,(SELECT COUNT(*) FROM framework_versions x WHERE x.framework_id=f.id) version_count FROM frameworks f JOIN framework_versions v ON v.id=f.current_version_id WHERE f.id=?`).get(id) as FrameworkRow | undefined
     return row ? {
-      ...mapFramework(row),
+      ...mapFramework(row), ...this.workflow.frameworkPlan(row.current_version_id),
       importSource: this.getArtifactImportSource('framework', row.id),
       references: this.listArtifactReferencesForTarget('framework', row.id)
     } : null
@@ -1931,6 +1933,11 @@ export class AppDatabase {
       this.db.prepare('INSERT INTO framework_versions(id,framework_id,version_number,provider_id,model,sections_json,raw_xml,created_at) VALUES(?,?,?,?,?,?,?,?)')
         .run(versionId, id, (existing?.versionCount ?? 0) + 1, input.providerId ?? null, input.model ?? null,
           JSON.stringify(input.sections), serializeFrameworkXml(input.sections), now)
+      const inherit = existing?.accountId === input.accountId && existing?.topicId === input.topicId ? existing : undefined
+      const plan = input.plan ?? inherit?.plan
+      const purposes = Object.fromEntries(Object.entries(input.purposes ?? inherit?.purposes ?? {}).filter(([key]) => input.materialIds.includes(key)))
+      if (plan || Object.keys(purposes).length) this.db.prepare('INSERT INTO framework_plans VALUES(?,?)')
+        .run(versionId, JSON.stringify({ plan, purposes }))
     })
     return this.getFramework(id)!
   }
@@ -1971,7 +1978,7 @@ export class AppDatabase {
     return row ? this.mapArticle(row) : null
   }
 
-  saveArticle(input: SaveArticleInput): Article {
+  saveArticle(input: SaveArticleInput, context?: { snapshot?: EditorialSnapshot; inheritVersionId?: string }): Article {
     const id = input.id ?? crypto.randomUUID()
     const versionId = crypto.randomUUID()
     const now = new Date().toISOString()
@@ -1997,6 +2004,21 @@ export class AppDatabase {
         versionId, id, version, input.source, input.instruction ?? null, input.providerId ?? null,
         input.model ?? null, input.rawMarkdown, now
       )
+      // 快照只能来自主进程生成请求或已验证归属的历史版本。手改沿用本版，不继承人工事实确认。
+      const sameInputs = existing && input.accountId === existing.accountId && input.frameworkId === existing.frameworkId &&
+        input.manualOutline === existing.manualOutline && JSON.stringify(input.materialIds) === JSON.stringify(existing.materialIds)
+      const from = context ? context.inheritVersionId : sameInputs ? existing.currentVersionId : undefined
+      const snapshot = context?.snapshot ?? (from ? this.workflow.getArticleBrief(from) : null)
+      if (snapshot) {
+        if (snapshot.accountId !== input.accountId || snapshot.frameworkId !== input.frameworkId)
+          throw new Error('创作要求与稿件的账号或框架不一致')
+        this.workflow.saveArticleBrief(versionId, snapshot)
+      }
+      if (from) {
+        const evidence = this.workflow.getEvidence<import('../shared/contracts.js').MaterialContext>(from)
+        if (evidence && evidence.fragments.every(fragment => input.materialIds.includes(fragment.materialId)))
+          this.workflow.saveEvidence(versionId, evidence)
+      }
       if (input.draftRevision !== undefined) this.workflow.discardDraft(id, input.draftRevision)
     })
     const saved = this.getArticle(id)
@@ -2018,12 +2040,14 @@ export class AppDatabase {
     const current = this.getArticle(articleId)
     const version = this.db.prepare('SELECT * FROM article_versions WHERE id=? AND article_id=?').get(versionId, articleId) as unknown as ArticleVersionRow | undefined
     if (!current || !version) throw new Error('成稿版本不存在')
+    const origin = this.workflow.getArticleBrief(versionId)
+    const compatible = !origin || (origin.accountId === current.accountId && origin.frameworkId === current.frameworkId)
     return this.saveArticle({
       id: current.id, frameworkId: current.frameworkId, accountId: current.accountId,
-      materialIds: current.materialIds, manualOutline: current.manualOutline, status: 'draft',
+      materialIds: current.materialIds, manualOutline: compatible ? origin?.manualOutline ?? current.manualOutline : current.manualOutline, status: 'draft',
       rawMarkdown: version.raw_markdown, source: 'restore', instruction: `恢复自版本 ${version.version_number}`,
       providerId: version.provider_id ?? undefined, model: version.model ?? undefined
-    })
+    }, { inheritVersionId: compatible ? versionId : undefined })
   }
 
   renameArticleVersion(articleId: string, versionId: string, label: string): Article {
@@ -2288,7 +2312,7 @@ export class AppDatabase {
   private appendReviewProblems(opinionId: string, problems: Omit<ReviewProblem, 'id'>[], now: string): void {
     const insert = this.db.prepare('INSERT INTO review_problems(id,opinion_id,position,severity,issue,suggestion,adopted,is_manual,created_at,evidence_json) VALUES(?,?,?,?,?,?,?,?,?,?)')
     for (const p of problems) insert.run(crypto.randomUUID(), opinionId, p.position, p.severity, p.issue, p.suggestion, p.adopted ? 1 : 0, p.isManual ? 1 : 0, now,
-      JSON.stringify({ reviewKind: p.reviewKind, anchor: p.anchor, evidence: p.evidence }))
+      JSON.stringify({ reviewKind: p.reviewKind, selection: p.selection, anchor: p.anchor, evidence: p.evidence }))
   }
   addReviewOpinion(input: {
     taskId: string; role?: ReviewRole; roleName?: string; providerId?: string; model?: string; dimensions: string[];
@@ -2355,23 +2379,44 @@ export class AppDatabase {
   updateReviewProblem(input: UpdateReviewProblemInput): ReviewProblem {
     return this.transaction(() => {
       this.requireWritableReviewTask({ problemId: input.id })
-      this.db.prepare('UPDATE review_problems SET position=?,severity=?,issue=?,suggestion=?,adopted=? WHERE id=?')
-        .run(input.position, input.severity, input.issue, input.suggestion, input.adopted ? 1 : 0, input.id)
+      const old = this.getReviewProblem(input.id)!
+      const edited = old.position !== input.position || old.issue !== input.issue ||
+        old.suggestion !== input.suggestion || old.severity !== input.severity
+      const selection = edited || !old.selection ? 'confirm' : old.selection
+      this.db.prepare('UPDATE review_problems SET position=?,severity=?,issue=?,suggestion=?,adopted=?,evidence_json=? WHERE id=?')
+        .run(input.position, input.severity, input.issue, input.suggestion, input.adopted ? 1 : 0,
+          JSON.stringify({ reviewKind: old.reviewKind, anchor: old.anchor, evidence: old.evidence, selection }), input.id)
       return this.getReviewProblem(input.id)!
     })
   }
-  /** 批量设置一次评审任务内全部问题的采纳态（「全部忽略 / 全部采纳」快捷操作），单条 SQL 避免逐条 IPC 往返 */
+  /** 忽略可覆盖全部意见。批量选择只增加普通表达项，不改变已逐条确认的选择。 */
   setReviewTaskProblemsAdopted(taskId: string, adopted: boolean): void {
     this.transaction(() => {
       this.requireWritableReviewTask({ taskId })
-      this.db.prepare('UPDATE review_problems SET adopted=? WHERE opinion_id IN (SELECT id FROM review_opinions WHERE task_id=?)')
-        .run(adopted ? 1 : 0, taskId)
+      if (!adopted) {
+        this.db.prepare('UPDATE review_problems SET adopted=0 WHERE opinion_id IN (SELECT id FROM review_opinions WHERE task_id=?)').run(taskId)
+        return
+      }
+      const select = this.db.prepare('UPDATE review_problems SET adopted=1 WHERE id=?')
+      for (const opinion of this.getReviewTask(taskId)!.opinions) {
+        for (const problem of opinion.problems) if (canBatchSelect(problem)) select.run(problem.id)
+      }
     })
   }
   private getReviewOpinion(id:string):ReviewOpinion|null { const row=this.db.prepare('SELECT * FROM review_opinions WHERE id=?').get(id) as unknown as ReviewOpinionRow|undefined; return row?this.mapReviewOpinion(row):null }
   private getReviewProblem(id:string):ReviewProblem|null { const row=this.db.prepare('SELECT * FROM review_problems WHERE id=?').get(id) as unknown as ReviewProblemRow|undefined; return row?mapReviewProblem(row):null }
   private mapReviewOpinion(row:ReviewOpinionRow):ReviewOpinion { return {id:row.id,taskId:row.task_id,roleId:row.role_id??undefined,roleName:row.role_name,providerId:row.provider_id??undefined,model:row.model??undefined,dimensions:parseJson<string[]>(row.dimensions_json,[]),overallSuggestion:row.overall_suggestion,rawXml:row.raw_xml,extractionMatched:Boolean(row.extraction_matched),createdAt:row.created_at,problems:(this.db.prepare('SELECT * FROM review_problems WHERE opinion_id=? ORDER BY created_at').all(row.id) as unknown as ReviewProblemRow[]).map(mapReviewProblem)} }
-  private mapReviewTask(row:ReviewTaskRow):ReviewTask { return {id:row.id,articleId:row.article_id,candidateIds:this.workflow.listReviewCandidateIds(row.id),articleVersionId:row.article_version_id,articleVersionNumber:Number(row.article_version_number),roleIds:parseJson<string[]>(row.role_ids_json,[]),status:row.status,failures:parseJson<ReviewFailure[]>(row.failures_json,[]),createdAt:row.created_at,updatedAt:row.updated_at,opinions:(this.db.prepare('SELECT * FROM review_opinions WHERE task_id=? ORDER BY created_at').all(row.id) as unknown as ReviewOpinionRow[]).map(item=>this.mapReviewOpinion(item))} }
+  private mapReviewTask(row:ReviewTaskRow):ReviewTask {
+    const task = {id:row.id,articleId:row.article_id,candidateIds:this.workflow.listReviewCandidateIds(row.id),articleVersionId:row.article_version_id,articleVersionNumber:Number(row.article_version_number),roleIds:parseJson<string[]>(row.role_ids_json,[]),status:row.status,failures:parseJson<ReviewFailure[]>(row.failures_json,[]),createdAt:row.created_at,updatedAt:row.updated_at,opinions:(this.db.prepare('SELECT * FROM review_opinions WHERE task_id=? ORDER BY created_at').all(row.id) as unknown as ReviewOpinionRow[]).map(item=>this.mapReviewOpinion(item))}
+    // 旧版自动勾选没有逐条确认记录。仅当前可编辑任务需要重新选择，历史任务保留原样。
+    if (['completed', 'partial'].includes(row.status) &&
+      this.db.prepare('SELECT 1 FROM articles WHERE id=? AND current_version_id=?').get(row.article_id, row.article_version_id)) {
+      for (const opinion of task.opinions) for (const problem of opinion.problems) {
+        if (!problem.isManual && !problem.selection) problem.adopted = false
+      }
+    }
+    return task
+  }
 
   recordModelCall(input: {
     providerId: string | null
@@ -2697,15 +2742,20 @@ export class AppDatabase {
   }
 
   private mapArticle(row: ArticleRow): Article {
+    const snapshot = this.workflow.getArticleBrief(row.current_version_id)
+    const reviewCandidateOf = this.workflow.reviewCandidateOf(row.id)
     const versions = this.db.prepare('SELECT * FROM article_versions WHERE article_id=? ORDER BY version_number DESC').all(row.id) as unknown as ArticleVersionRow[]
     return {
+      briefSummary: snapshot ? { ...snapshot.brief, topic: snapshot.topic, frameworkVersionId: snapshot.frameworkVersionId,
+        skillNames: snapshot.skills.map(skill => skill.name) } : undefined,
       id: row.id, frameworkId: row.framework_id ?? undefined, accountId: row.account_id ?? undefined,
       materialIds: parseJson<string[]>(row.material_ids_json, []), manualOutline: row.manual_outline,
       status: row.status, currentVersionId: row.current_version_id, versionCount: Number(row.version_count),
       rawMarkdown: row.raw_markdown, providerId: row.provider_id ?? undefined, model: row.model ?? undefined,
       importSource: this.getArtifactImportSource('article', row.id),
       createdAt: row.created_at, updatedAt: row.updated_at,
-      reviewCandidateOf: this.workflow.reviewCandidateOf(row.id),
+      reviewCandidateOf,
+      revisionItems: reviewCandidateOf ? this.workflow.candidateReviewItems(row.id) : undefined,
       versions: versions.map(mapArticleVersion),
       references: this.listArtifactReferencesForTarget('article', row.id)
     }
@@ -2997,7 +3047,7 @@ function mapArticleVersion(row: ArticleVersionRow): ArticleVersion {
   }
 }
 function mapReviewRole(row:ReviewRoleRow):ReviewRole { return {id:row.id,name:row.name,systemPrompt:row.system_prompt,providerId:row.provider_id??undefined,model:row.model??undefined,extractionTag:row.extraction_tag,extractionOccurrence:row.extraction_occurrence,dimensions:parseJson<string[]>(row.dimensions_json,[]),sortOrder:row.sort_order,createdAt:row.created_at,updatedAt:row.updated_at} }
-function mapReviewProblem(row:ReviewProblemRow):ReviewProblem { return {id:row.id,position:row.position,severity:row.severity,issue:row.issue,suggestion:row.suggestion,adopted:Boolean(row.adopted),isManual:Boolean(row.is_manual),...parseJson<Pick<ReviewProblem,'reviewKind'|'anchor'|'evidence'>>(row.evidence_json,{})} }
+function mapReviewProblem(row:ReviewProblemRow):ReviewProblem { return {id:row.id,position:row.position,severity:row.severity,issue:row.issue,suggestion:row.suggestion,adopted:Boolean(row.adopted),isManual:Boolean(row.is_manual),...parseJson<Pick<ReviewProblem,'reviewKind'|'selection'|'anchor'|'evidence'>>(row.evidence_json,{})} }
 function mapVisualPack(row:VisualPackRow):VisualPack { return {id:row.id,kind:row.kind,articleId:row.article_id,articleVersionId:row.article_version_id,articleStatusSnapshot:row.article_status_snapshot,providerId:row.provider_id??undefined,model:row.model??undefined,cover:parseJson(row.cover_json,{visual:'',prompt:'',overlayText:''}),inlineImages:parseJson(row.inline_images_json,[]),releaseImages:parseJson(row.release_images_json,[]),rawXml:row.raw_xml,createdAt:row.created_at} }
 function mapVisualAsset(row:VisualAssetRow):VisualAsset { return {id:row.id,packId:row.pack_id,kind:row.kind,slot:row.slot??0,prompt:row.prompt,fileName:row.file_name,source:row.source,providerId:row.provider_id??undefined,model:row.model??undefined,size:row.size??undefined,costUsd:row.cost_usd??undefined,costEstimated:row.cost_estimated?true:undefined,remoteUrl:row.remote_url??undefined,background:row.background==='transparent'?'transparent':undefined,wechatMediaId:row.wechat_media_id??undefined,wechatUploadedAt:row.wechat_uploaded_at??undefined,createdAt:row.created_at,url:visualAssetUrl(row.file_name)} }
 function visualAssetUrl(fileName:string):string { return `moliu-asset://assets/${fileName.split('/').map(encodeURIComponent).join('/')}` }

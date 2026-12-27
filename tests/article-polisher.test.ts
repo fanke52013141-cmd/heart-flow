@@ -9,20 +9,34 @@ import { buildPolishInstruction, polishMarkdown, POLISH_MAX_ROUNDS } from '../sr
  */
 
 function dirtyMarkdown(): string {
-  const base = '项目延期了，因此团队开始复盘。然而数据并不支持最初的判断。此外，需求文档也一直缺失。另外，测试环境长期不稳定。因此每个人都在救火。然而没人有时间为根因停下来。总而言之，流程需要改进。综上所述，大家都很疲惫。'
+  const base = '项目延期了，因此团队开始复盘。数据并不支持最初的判断。此外，需求文档也一直缺失。另外，测试环境长期不稳定。因此每个人都在救火。然而没人有时间为根因停下来。总而言之，流程需要改进。综上所述，大家都很疲惫。'
   return `# 复盘\n\n${base.repeat(4)}`
 }
 
 function connectiveOnlyMarkdown(): string {
-  const base = '项目延期了，因此团队开始复盘。然而数据并不支持最初的判断。此外，需求文档也一直缺失。另外，测试环境长期不稳定。因此每个人都在救火。然而没人有时间为根因停下来。'
+  const base = '项目延期了，因此团队开始复盘。数据并不支持最初的判断。此外，需求文档也一直缺失。另外，测试环境长期不稳定。因此每个人都在救火。然而没人有时间为根因停下来。'
   return `# 复盘\n\n${base.repeat(4)}`
 }
 
-const cleanParagraph = '上周帮朋友排查一个老接口，日志里什么都没有，只有一行沉默的超时。真正的坑埋在半年前的一次重构里，有人把重试次数从三次改成了零，谁也没通知谁，文档还停在旧版本。这种事没有惊心动魄的地方，却最消耗一个团队的信任。'
-// 两段 + 长短句交错（末尾两个短句拉高句长变异系数），确保体检 0 处 medium/high 问题
-const cleanMarkdown = ['# 标题', '', cleanParagraph, `${cleanParagraph}后来呢？改回来了。`].join('\n\n')
+// 模拟同一篇稿件的局部润色，标题与具有判断含义的句子保持原样。
+const cleanParagraph = '项目延期了，团队坐下来复盘。正在用的文档到底是哪一份？没人知道。测试环境整天出故障，大家的时间都花在救火上，没人能为根因停下来。数据并不支持最初的判断。'
+const cleanMarkdown = '# 复盘\n\n' + [cleanParagraph.repeat(2), '复盘还得继续。' + cleanParagraph.repeat(2)].join('\n\n')
 
 describe('文风体检自动修正循环', () => {
+  it('Q11、Q14 只发文风意见，数字、单位或限定语变化时不自动采纳', async () => {
+    const input = dirtyMarkdown() + '\n\n仅在试用期间，耗时下降 12.5%。'
+    for (const after of ['仅在试用期间，耗时下降 22.5%。', '仅在试用期间，耗时下降 12.5 分钟。', '耗时下降 12.5%。']) {
+      const instructions: string[] = []
+      const output = await polishMarkdown(input, { evidenceFragments: [], callRevise: async (_, instruction) => {
+        instructions.push(instruction)
+        return cleanMarkdown + '\n\n' + after
+      } })
+      expect(instructions).toHaveLength(1)
+      expect(instructions[0]).not.toContain('12.5%')
+      expect(output.markdown).toBe(input)
+      expect(output.summary).toContain('保留')
+    }
+  })
   it('初检达标：不调用改写，无轨迹摘要', async () => {
     let calls = 0
     const outcome = await polishMarkdown(cleanMarkdown, { callRevise: async () => { calls += 1; return cleanMarkdown } })

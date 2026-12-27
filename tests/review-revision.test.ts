@@ -1,3 +1,4 @@
+import { diffLines } from '../src/shared/text-diff.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppDatabase } from '../src/main/database.js'
 import type { ModelGateway } from '../src/main/gateway/model-gateway.js'
@@ -7,13 +8,23 @@ import { ArticleGenerator } from '../src/main/services/article-generator.js'
 import { addManualReviewProblem } from '../src/main/services/manual-review-problem.js'
 import { ReviewService } from '../src/main/services/review-service.js'
 import { TitleDigestService } from '../src/main/services/title-digest-service.js'
-import { reviewAnchorLocation } from '../src/shared/review-revision.js'
+import { compareRevisionItems, reviewAnchorLocation } from '../src/shared/review-revision.js'
 import { makePromptRegistryStub } from './helpers/prompt-registry-stub.js'
 
 describe('评审后改稿和明确采纳', () => {
   let db: AppDatabase
   beforeEach(() => { db = new AppDatabase(':memory:') })
   afterEach(() => db.close())
+
+  it('Q15 原文未变、替换、整行删除和无法定位分开显示，未做语义复核不自动通过', () => {
+    const source = '# 标题\n原句甲。\n原句乙。'
+    const item = { id: 'R1', position: '首段', issue: '词义含糊', suggestion: '写具体些', anchor: '原句甲' }
+    const read = (after: string) => compareRevisionItems([item], source, after, diffLines(source, after))[0]
+    expect(read(source).result).toContain('原句仍在')
+    expect(read(source.replace('原句甲', '甲改后')).after).toBe('甲改后。')
+    expect(read(source.replace('原句甲。\n', '')).result).toContain('移除')
+    expect(read(source.replace('原句甲', '甲改后').replace('原句乙', '乙改后')).result).toContain('多行')
+  })
 
   function prepare() {
     db.saveProvider({

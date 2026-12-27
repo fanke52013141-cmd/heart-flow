@@ -1,7 +1,12 @@
+import { analysePlan, editorialInputs } from './services/editorial-plan.js'
+import { blockers, decisions } from '../shared/editorial-quality.js'
+import { intentNames, scopes as preferenceScopes, stages as preferenceStages } from '../shared/editing-preferences.js'
+import { writingGenres } from '../shared/writing-genres.js'
+import { makeSnapshot, selectedSkills } from './services/editorial-context-builder.js'
 import { WRITING_SKILLS_SETTING, writingSkillInput } from './repositories/settings-catalog.js'
 import { registerVisualStudioIpc } from './ipc-visual-studio.js'
 import { addManualReviewProblem } from './services/manual-review-problem.js'
-import { buildMaterialContext, contextBudget } from './services/material-context.js'
+import { buildMaterialContext, contextBudget, fitOutput } from './services/material-context.js'
 import { app, clipboard, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { randomUUID } from 'node:crypto'
 import { exportDiagnostics, readDiagnostics, recordDiagnostic } from './diagnostics.js'
@@ -81,11 +86,13 @@ const retryTopicsSchema = z.object({
 })
 
 const retryFrameworksSchema = z.object({
+  ...editorialInputs,
   topicId: z.string().uuid().optional(), accountId: z.string().uuid().optional(),
   materialIds: z.array(z.string().uuid()).max(30), templateId: z.string().min(1).max(100),
   manualTopic: z.string().trim().max(2_000).optional(), providerId: providerIdSchema,
   model: z.string().trim().min(1).max(160), research: z.boolean().optional(),
-  useSkill: z.boolean().optional()
+  useSkill: z.boolean().optional(),
+  verifySkill: z.boolean().optional()
 })
 
 const providerSchema = z.object({
@@ -283,10 +290,11 @@ export function registerIpc(container: AppContainer): void {
     await shell.openExternal(url.toString())
     return true
   })
-  handle('app:export-article', (_event, raw: { articleId: string; format: 'markdown' | 'html'; targetDir?: string }) => {
+  handle('app:export-article', (_event, raw: unknown) => {
     const input = z.object({
       articleId: z.string().uuid(),
-      format: z.enum(['markdown', 'html']),
+      format: z.enum(['markdown', 'html', 'handoff']),
+      expectedVersionId: z.uuid().optional(),
       targetDir: z.string().min(1).max(1_000).optional()
     }).parse(raw)
     return workspace.exportArticle(input)
@@ -448,6 +456,14 @@ export function registerIpc(container: AppContainer): void {
     const current = database.settings.read(WRITING_SKILLS_SETTING)
     if (current.length >= 12) throw new Error('最多添加 12 个写作 Skill')
     const updated = [...current, { ...skill, id: randomUUID() }]
+    database.settings.write(WRITING_SKILLS_SETTING, updated)
+    return updated
+  })
+  handle('writing-skills:set-genre', (_event, raw: unknown) => {
+    const { id, genre, followup } = z.object({ id: z.uuid(), genre: z.enum(writingGenres).optional(), followup: z.string().trim().max(600).optional() }).parse(raw)
+    const current = database.settings.read(WRITING_SKILLS_SETTING)
+    if (!current.some(rule => rule.id === id)) throw new Error('写作 Skill 已删除，请重新打开规则列表')
+    const updated = current.map(rule => rule.id === id ? { ...rule, genre, followup: followup ?? rule.followup } : rule)
     database.settings.write(WRITING_SKILLS_SETTING, updated)
     return updated
   })
@@ -623,6 +639,19 @@ export function registerIpc(container: AppContainer): void {
   handle('accounts:memories:list', (_event, profileId: string) =>
     database.listAccountMemories(requireId(profileId))
   )
+  handle('accounts:preferences:list', (_event, id: string) => database.workflow.preferences(requireId(id)))
+  handle('accounts:preferences:save', (_event, raw: unknown) => {
+    const input = z.object({
+      accountId: z.uuid(), articleId: z.uuid(), fromId: z.uuid(), versionId: z.uuid(),
+      changeIndex: z.number().int().nonnegative(), intent: z.enum(intentNames),
+      scope: z.enum(preferenceScopes), stage: z.enum(preferenceStages), genre: z.enum(writingGenres).optional()
+    }).strict().parse(raw)
+    const article = database.getArticle(input.articleId)
+    if (!article) throw new Error('原稿已删除')
+    return database.workflow.savePreference(article, input)
+  })
+  handle('accounts:preferences:toggle', (_event, raw: unknown) => database.workflow.togglePreference(
+    z.object({ accountId: z.uuid(), id: z.uuid(), enabled: z.boolean() }).strict().parse(raw)))
   handle('accounts:memories:add', (_event, raw: AddAccountMemoryInput) => {
     const input = z.object({
       profileId: z.string().min(1),
@@ -852,11 +881,12 @@ export function registerIpc(container: AppContainer): void {
   })
   handle('materials:document', (_event, id: string) => database.workflow.getDocument(requireId(id)))
   handle('materials:preview-context', (_event, raw: unknown) => {
-    const input = z.object({ ids: z.array(z.string().uuid()).max(30), query: z.string().max(30000), providerId: providerIdSchema.optional(), model: z.string().max(160).optional(), baseText: z.string().max(200000).optional() }).parse(raw)
+    const input = z.object({ purposes: editorialInputs.purposes, ids: z.array(z.string().uuid()).max(30), query: z.string().max(30000), providerId: providerIdSchema.optional(), model: z.string().max(160).optional(), baseText: z.string().max(200000).optional() }).parse(raw)
     const materials = database.listMaterials().filter(item => input.ids.includes(item.id) && item.kind !== 'image')
     if (materials.length !== new Set(input.ids).size) throw new Error('部分素材已删除或不是文字素材')
-    const budget = input.providerId && input.model ? contextBudget(database, input.providerId, input.model, input.baseText ?? '') : 16000
-    return buildMaterialContext(database, materials, input.query, budget)
+    const budget = input.providerId && input.model ? contextBudget(database, input.providerId, input.model, input.baseText ?? '',
+      fitOutput(database, input.providerId, input.model, input.baseText ?? '', 16000, true)) : 16000
+    return buildMaterialContext(database, materials, input.query, budget, input.purposes)
   })
   const manualMaterialSchema = z.object({
     title: z.string().trim().min(1).max(500), summary: z.string().trim().min(1).max(3_000),
@@ -907,7 +937,9 @@ export function registerIpc(container: AppContainer): void {
       manualTopic: z.string().trim().max(2_000).optional(), providerId: providerIdSchema,
       model: z.string().trim().min(1).max(160), count: z.number().int().min(1).max(3),
       research: z.boolean().optional(),
-      useSkill: z.boolean().optional()
+      useSkill: z.boolean().optional(),
+      ...editorialInputs,
+      verifySkill: z.boolean().optional()
     }).parse(raw)
     return runGeneration(event, 'frameworks', (signal) =>
       frameworkGenerator.generate(input, (streamEvent) => sendToStream(event, 'frameworks:stream', streamEvent), signal))
@@ -923,7 +955,7 @@ export function registerIpc(container: AppContainer): void {
     const input = z.object({
       id: z.string().uuid().optional(), topicId: z.string().uuid().optional(), accountId: z.string().uuid().optional(),
       materialIds: z.array(z.string().uuid()).max(30), templateId: z.string().min(1).max(100).optional(),
-      manualTopic: z.string().trim().max(2_000), status: z.enum(['draft', 'locked']),
+      ...editorialInputs, manualTopic: z.string().trim().max(2_000), status: z.enum(['draft', 'locked']),
       sections: frameworkSectionsSchema, providerId: providerIdSchema.optional(),
       model: z.string().trim().min(1).max(160).optional()
     }).parse(raw)
@@ -935,6 +967,33 @@ export function registerIpc(container: AppContainer): void {
   handle('frameworks:remove', (_event, id: string) => database.removeFramework(requireId(id)))
 
   const articleIdSchema = z.string().uuid()
+  handle('articles:quality', (_event, id: string) => database.workflow.quality(requireId(id)))
+  handle('articles:rate', (_event, raw: unknown) => {
+    const value = z.number().int().min(0).max(5)
+    return database.workflow.rate(z.object({
+      articleId: z.uuid(), versionId: z.uuid(),
+      ratings: z.object({ gain: value, depth: value, accuracy: value, utility: value, voice: value, structure: value, language: value }).strict(),
+      critical: z.array(z.enum(blockers)).max(3), decision: z.enum(decisions),
+      minutes: z.number().min(0).max(100000).optional(), note: z.string().trim().max(2000)
+    }).strict().parse(raw))
+  })
+  handle('articles:analyse-plan', (event, raw: unknown) => {
+    const input = z.object({ topic: z.string().trim().min(1).max(100000), reader: z.string().max(200).optional(),
+      question: z.string().max(500).optional(), stance: z.string().max(1000).optional(), genre: z.enum(writingGenres).optional(),
+      purposes: editorialInputs.purposes, materialIds: z.array(z.uuid()).max(30), providerId: providerIdSchema, model: z.string().trim().min(1).max(160)
+    }).strict().parse(raw)
+    return runGeneration(event, 'articles', signal => analysePlan(database, gateway, input, signal),
+      { lockKey: 'editorial-plan', label: '分析内容价值与论证' })
+  })
+  const briefInputs = {
+    brief: z.object({
+      ...editorialInputs,
+      genre: z.enum(writingGenres).optional(),
+      reader: z.string().trim().max(200).optional(), question: z.string().trim().max(500).optional(),
+      stance: z.string().trim().max(1000).optional(), keep: z.string().trim().max(2000).optional()
+    }).optional(),
+    writingSkillIds: z.array(z.string().uuid()).max(12).optional()
+  }
   handle('articles:list', () => database.listArticles())
   handle('articles:get', (_event, id: string) => database.getArticle(requireId(id)))
   handle('articles:fact-context', (_event, id: string) => {
@@ -954,6 +1013,7 @@ export function registerIpc(container: AppContainer): void {
       accountSelection: z.discriminatedUnion('mode', [z.object({ mode: z.literal('inherit') }), z.object({ mode: z.literal('none') }), z.object({ mode: z.literal('specific'), accountId: articleIdSchema })]).optional(),
       materialIds: z.array(articleIdSchema).max(30), manualOutline: z.string().trim().min(1).max(30_000).optional(),
       providerId: providerIdSchema, model: z.string().trim().min(1).max(160), count: z.number().int().min(1).max(3),
+      ...briefInputs,
       polish: z.boolean().optional()
     }).refine((value) => Boolean(value.frameworkId || value.manualOutline), { message: '请选择框架或填写手动框架' }).parse(raw)
     return runGeneration(event, 'articles', (signal) =>
@@ -1012,7 +1072,7 @@ export function registerIpc(container: AppContainer): void {
   handle('articles:summary', (_event, id: string) => database.workflow.getSummary(requireId(id)))
   handle('visuals:manual-pack', (_event, raw: string) => database.createManualVisualPack(requireId(raw)))
   handle('articles:adopt-candidate', (_event, raw: unknown) => {
-    const input = z.object({ articleId: z.string().uuid(), candidateId: z.string().uuid(), expectedVersionId: z.string().uuid(), expectedCandidateVersionId: z.string().uuid() }).parse(raw)
+    const input = z.object({ articleId: z.string().uuid(), candidateId: z.string().uuid(), expectedVersionId: z.string().uuid(), expectedCandidateVersionId: z.string().uuid(), allowMissingKeep: z.boolean().optional() }).parse(raw)
     return titleDigestService.adoptCandidate(input)
   })
   handle('articles:retry-request', (event, raw: string) => runGeneration(event, 'articles', signal => articleGenerator.retry(requireId(raw), stream => sendToStream(event, 'articles:stream', stream), signal)))
@@ -1026,12 +1086,19 @@ export function registerIpc(container: AppContainer): void {
   })
   handle('articles:save', (_event, raw: SaveArticleInput) => {
     const input = z.object({
+      ...briefInputs,
       id: articleIdSchema.optional(), frameworkId: articleIdSchema.optional(), accountId: articleIdSchema.optional(),
       materialIds: z.array(articleIdSchema).max(30), manualOutline: z.string().max(30_000), status: z.enum(['draft', 'locked']),
       rawMarkdown: z.string().trim().min(1).max(200_000), source: z.enum(['generate', 'revise', 'manual', 'restore']),
       instruction: z.string().max(8_000).optional(), providerId: providerIdSchema.optional(),
       model: z.string().trim().min(1).max(160).optional(), expectedVersionId: articleIdSchema.optional(), draftRevision: z.number().int().nonnegative().optional()
     }).parse(raw)
+    if (!input.id && input.source === 'manual' && input.brief) {
+      const framework = input.frameworkId ? database.getFramework(input.frameworkId) : null
+      const account = input.accountId ? database.getAccount(input.accountId) : null
+      const skills = selectedSkills(database.settings.read(WRITING_SKILLS_SETTING), input.writingSkillIds, input.brief.genre)
+      return database.saveArticle(input, { snapshot: makeSnapshot(database, input.brief, input.manualOutline, skills, framework, account) })
+    }
     return database.saveArticle(input)
   })
   handle('articles:restore', (_event, raw: RestoreArticleVersionInput) => {

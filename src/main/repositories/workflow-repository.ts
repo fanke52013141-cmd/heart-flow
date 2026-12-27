@@ -1,6 +1,10 @@
+import { qualityScore, type QualityRecord, type EditorialPlan, type Purposes } from '../../shared/editorial-quality.js'
+import { validatePreference, type EditingPreference, type PreferenceInput, type PreferenceSwitch } from '../../shared/editing-preferences.js'
+import type { Article } from '../../shared/contracts.js'
+import type { EditorialSnapshot } from '../services/editorial-context-builder.js'
 import { GenerationCandidates } from './generation-candidates.js'
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite'
-import type { ArticleListQuery, ArticleListResult, ArticleSummary, CreationRequest, CreationResult, GenerationTask, PublicationSnapshot, PublishFormDraft, SaveWorkDraftInput, WorkDraft } from '../../shared/contracts.js'
+import type { RevisionItem, ArticleListQuery, ArticleListResult, ArticleSummary, CreationRequest, CreationResult, GenerationTask, PublicationSnapshot, PublishFormDraft, SaveWorkDraftInput, WorkDraft } from '../../shared/contracts.js'
 
 interface DraftRow { article_id: string; base_version_id: string; content: string; revision: number; updated_at: string }
 
@@ -88,6 +92,67 @@ export class WorkflowRepository {
     return row ? { versionId: String(row.version_id), content: String(row.content) } : null
   }
 
+  quality(articleId: string): QualityRecord[] {
+    return this.db.prepare(`SELECT q.data_json FROM editorial_quality q JOIN article_versions v ON q.version_id=v.id
+      WHERE v.article_id=? ORDER BY v.version_number DESC`).all(articleId).map(row => JSON.parse(String(row.data_json)))
+  }
+
+  rate(input: QualityRecord): QualityRecord[] {
+    this.assertCurrentSavedVersion(input.articleId, input.versionId)
+    qualityScore(input.ratings)
+    if (input.critical.length && input.decision === '可直接采用') throw Error('存在重大问题，请先改稿再评')
+    this.db.prepare('INSERT OR REPLACE INTO editorial_quality(version_id,data_json) VALUES(?,?)')
+      .run(input.versionId, JSON.stringify(input))
+    return this.quality(input.articleId)
+  }
+
+  frameworkPlan(versionId: string): { plan?: EditorialPlan; purposes?: Purposes } {
+    const row = this.db.prepare('SELECT data_json FROM framework_plans WHERE version_id=?').get(versionId)
+    return row ? JSON.parse(String(row.data_json)) : {}
+  }
+
+  preferences(accountId: string): EditingPreference[] {
+    const rows = this.db.prepare(`SELECT p.id, p.account_id AS accountId, p.article_id AS articleId,
+      p.from_id AS fromId, p.version_id AS versionId, p.change_index AS changeIndex, p.intent,
+      p.scope, p.stage, p.genre, p.enabled, v.version_number AS versionNumber, f.version_number AS fromNumber
+      FROM editing_preferences p JOIN articles a ON a.id=p.article_id AND a.account_id=p.account_id
+      JOIN article_versions v ON v.id=p.version_id JOIN article_versions f ON f.id=p.from_id
+      WHERE p.account_id=? ORDER BY p.rowid DESC`).all(accountId)
+    return rows.map(row => ({ ...row, enabled: Boolean(row.enabled), genre: row.genre ?? undefined })) as unknown as EditingPreference[]
+  }
+
+  savePreference(article: Article, input: PreferenceInput): EditingPreference[] {
+    this.assertSaved(input.articleId)
+    const row = this.db.prepare('SELECT account_id, current_version_id FROM articles WHERE id=?').get(input.articleId)
+    if (!row || row.account_id !== input.accountId || row.current_version_id !== input.versionId)
+      throw new Error('稿件版本或账号已变化，请重新对比')
+    validatePreference(article, input)
+    this.db.prepare(`INSERT INTO editing_preferences
+      (id,account_id,article_id,from_id,version_id,change_index,intent,scope,stage,genre)
+      VALUES(?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(account_id,from_id,version_id,change_index) DO UPDATE SET
+      id=excluded.id,intent=excluded.intent,scope=excluded.scope,stage=excluded.stage,genre=excluded.genre,enabled=1`)
+      .run(crypto.randomUUID(),input.accountId,input.articleId,input.fromId,input.versionId,input.changeIndex,
+        input.intent,input.scope,input.stage,input.genre ?? null)
+    return this.preferences(input.accountId)
+  }
+
+  togglePreference(input: PreferenceSwitch): EditingPreference[] {
+    const result = this.db.prepare('UPDATE editing_preferences SET enabled=? WHERE id=? AND account_id=?')
+      .run(input.enabled ? 1 : 0, input.id, input.accountId)
+    if (!result.changes) throw new Error('偏好已修改或账号不匹配，请刷新')
+    return this.preferences(input.accountId)
+  }
+
+  saveArticleBrief(versionId: string, snapshot: EditorialSnapshot): void {
+    this.db.prepare('INSERT INTO article_briefs(version_id,data_json) VALUES(?,?)').run(versionId, JSON.stringify(snapshot))
+  }
+
+  getArticleBrief(versionId: string): EditorialSnapshot | null {
+    const row = this.db.prepare('SELECT data_json FROM article_briefs WHERE version_id=?').get(versionId)
+    return row ? JSON.parse(String(row.data_json)) as EditorialSnapshot : null
+  }
+
   saveEvidence(versionId: string, evidence: unknown): void {
     this.db.prepare('INSERT OR REPLACE INTO content_evidence VALUES(?,?)').run(versionId, JSON.stringify(evidence))
   }
@@ -115,8 +180,14 @@ export class WorkflowRepository {
     this.db.prepare('INSERT INTO publication_resolutions VALUES(?,?) ON CONFLICT(publication_id) DO UPDATE SET data_json=excluded.data_json').run(id, JSON.stringify(value))
   }
 
-  linkReviewCandidate(articleId: string, taskId: string): void {
+  linkReviewCandidate(articleId: string, taskId: string, items?: RevisionItem[]): void {
     this.db.prepare('INSERT OR REPLACE INTO review_candidates VALUES(?,?)').run(articleId, taskId)
+    if (items?.length) this.db.prepare('INSERT INTO candidate_review_items VALUES(?,?)').run(articleId, JSON.stringify(items))
+  }
+
+  candidateReviewItems(id: string): RevisionItem[] | undefined {
+    const row = this.db.prepare('SELECT items_json FROM candidate_review_items WHERE candidate_id=?').get(id)
+    return row ? JSON.parse(String(row.items_json)) as RevisionItem[] : undefined
   }
 
   /** 候选即使已被采纳，交付对象仍是原文章的新版本，不能把副本当作定稿。 */

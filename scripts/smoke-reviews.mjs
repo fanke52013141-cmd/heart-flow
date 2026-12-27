@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { electron } from './lib/electron-test.mjs'
 import { capture } from './lib/evidence.mjs'
 
-const REVIEW_XML = '<评审意见>位置：开头｜严重程度：中｜问题：钩子偏弱｜建议：用反问强化冲突\n总体建议：强化开头。</评审意见>'
+const REVIEW_XML = '<评审意见>位置：开头｜严重程度：中｜问题：钩子偏弱｜建议：用反问强化冲突｜类型：表达｜原文摘录：正文\n位置：正文｜严重程度：中｜问题：缺数据｜建议：补材料｜类型：事实｜原文摘录：正文\n总体建议：强化开头。</评审意见>'
 const REVISED_MARKDOWN = '# 改稿标题\n\n这是改稿后的正文。'
 
 const server = createServer(async (request, response) => {
@@ -134,7 +134,7 @@ try {
       failedApplyRejected
     }
   })
-  if (data.opinions !== 1 || data.problems !== 1) throw new Error('Review opinion not parsed')
+  if (data.opinions !== 1 || data.problems !== 2) throw new Error('Review opinion not parsed')
   if (!data.checkerPresent) throw new Error('Deterministic machine-check opinion missing')
   if (data.appliedStatus !== 'applied') throw new Error(`Applied task status is ${data.appliedStatus}`)
   if (!data.appliedMarkdown.includes('改稿标题')) throw new Error('Applied review did not rewrite the article')
@@ -150,6 +150,12 @@ try {
   await page.evaluate((id) => { location.hash = `/reviews?articleId=${encodeURIComponent(id)}` }, data.articleId)
   const failedTask = page.locator(`[data-review-task-id="${data.failedTaskId}"]`)
   if (!(await failedTask.getByRole('button', { name: /按所选 \d+ 条改稿/ }).isDisabled())) throw new Error('评审全部失败时不应允许生成备选稿')
+  const editors = page.getByText('专业编辑 · 选择要添加的角色')
+  await editors.click()
+  await page.getByRole('button', {name:'添加 · 逻辑编辑', exact:true}).click()
+  await page.getByRole('button', {name:'已添加 · 逻辑编辑'}).waitFor({timeout:5000})
+  if (await page.getByLabel('专业编辑·逻辑编辑', {exact:true}).isChecked()) throw Error('新添加角色不应自动勾选')
+  await editors.click()
   await page.getByRole('button', { name: '评审角色', exact: true }).click()
   const roleDialog = page.getByRole('dialog', { name: '新建评审角色' })
   await roleDialog.getByLabel('名称').fill('规则验收角色')
@@ -165,8 +171,14 @@ try {
   const roleData = await page.evaluate(async () => ({ role: (await window.moliu.reviews.listRoles()).find(role => role.name === '规则验收角色'), provider: (await window.moliu.providers.list()).find(provider => provider.displayName === 'Review') }))
   if (roleData.role?.extractionTag !== '校验结果' || roleData.role.extractionOccurrence !== 'first' || roleData.role.providerId !== roleData.provider?.id || roleData.role.model !== 'review-smoke') throw new Error('评审角色解析规则或模型绑定没有保存')
   const pendingTask = page.locator(`[data-review-task-id="${data.partialTaskId}"]`)
-  await pendingTask.getByRole('button', { name: '全部选择', exact: true }).click()
-  await pendingTask.locator('input[name="problemAdopted"]:not(:checked)').first().waitFor({ state: 'detached' })
+  const ordinary = pendingTask.locator('.review-problem').filter({ hasText: '钩子偏弱' }).locator('input')
+  const fact = pendingTask.locator('.review-problem').filter({ hasText: '缺数据' }).locator('input')
+  if (!(await ordinary.isChecked()) || await fact.isChecked()) throw new Error('意见初始选择不符合类型')
+  await ordinary.click()
+  await pendingTask.locator('.review-problem').filter({ hasText: '钩子偏弱' }).locator('input:not(:checked)').waitFor()
+  await pendingTask.getByRole('button', { name: '选择普通建议', exact: true }).click()
+  await pendingTask.locator('.review-problem').filter({ hasText: '钩子偏弱' }).locator('input:checked').waitFor()
+  if (await fact.isChecked()) throw new Error('批量选择包含未核实事实')
   await pendingTask.locator('.review-task-more > summary').click()
   await pendingTask.getByRole('button', { name: '全部忽略', exact: true }).click()
   await pendingTask.locator('input[name="problemAdopted"]:checked').first().waitFor({ state: 'detached' })

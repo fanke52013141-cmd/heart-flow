@@ -1,3 +1,4 @@
+import { writingGenres } from '../../shared/writing-genres.js'
 import { z } from 'zod'
 import type { SettingDefinition } from './settings-repository.js'
 
@@ -76,6 +77,8 @@ export function modelRouteSetting(stage: string): SettingDefinition<ModelRouteSe
   return { key: `model-route:${stage}`, schema: modelRouteSchema.nullable(), fallback: null }
 }
 export const writingSkillInput = z.object({
+  genre: z.enum(writingGenres).optional(),
+  followup: z.string().trim().max(600).optional(),
   name: z.string().trim().min(1).max(100),
   content: z.string().trim().min(1).max(16_000)
 })

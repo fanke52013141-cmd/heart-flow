@@ -109,7 +109,7 @@ describe('长稿评审恢复：不采用明确截断的输出，不丢已通过�
     expect(recovered.task.opinions).toHaveLength(2)
     const problems = recovered.task.opinions.find(op => op.roleId)!.problems
     expect(problems[0]).toMatchObject({ id: problem.id, issue: '上半', adopted: false })
-    expect(problems[1]).toMatchObject({ issue: '下半', adopted: true })
+    expect(problems[1]).toMatchObject({ issue: '下半', adopted: false })
     await expect(start(first.task.id)).rejects.toThrow('状态已变化')
     expect(requests).toHaveLength(4)
   })
@@ -176,8 +176,9 @@ describe('长稿评审恢复：不采用明确截断的输出，不丢已通过�
     const { start, db, article, requests, gateway, input } = fixture([
       clipped, { content: xml('上半').replace('第二部分论证', '第一部分概述｜片段ID：s1｜依据摘录：可核查的材料原文') }, clipped, { content: xml('下半') }
     ])
+    const material = db.addManualMaterial({ title: '试验素材', summary: '可核查的材料原文' })
     db.workflow.saveEvidence(article.currentVersionId, {
-      text: 's1：可核查的材料原文', fragments: [{ id: 's1', title: '试验素材', text: '可核查的材料原文' }]
+      text: 's1：可核查的材料原文', fragments: [{ id: 's1', materialId: material.id, title: '试验素材', text: '可核查的材料原文' }]
     })
     const initial = (await start()).task
     const first = initial.opinions.find(op => op.roleId)!.problems[0]

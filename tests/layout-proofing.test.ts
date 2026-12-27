@@ -186,7 +186,7 @@ describe('v7 旧稿和旧版式迁移', () => {
       db.close()
       db = new AppDatabase(file)
       expect(currentVersion(db['db'])).toBe(latestVersion())
-      expect(readdirSync(dir).some(path => path.includes('.pre-v10'))).toBe(true)
+      expect(readdirSync(dir).some(path => path.endsWith('.pre-v' + latestVersion()))).toBe(true)
       for (const table of tables) {
         const rows = db['db'].prepare('SELECT style_engine,style_config_json FROM ' + table).all()
         expect(rows.length).toBeGreaterThan(0)

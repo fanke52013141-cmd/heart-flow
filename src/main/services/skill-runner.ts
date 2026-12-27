@@ -1,3 +1,4 @@
+import { GatewayError, isCancelledError } from '../gateway/types.js'
 import type { SkillRoundTrace } from '../../shared/contracts.js'
 
 /**
@@ -11,7 +12,9 @@ import type { SkillRoundTrace } from '../../shared/contracts.js'
  */
 export interface SkillLoopEvaluation<T> {
   /** 仍需修正的问题数（0 表示已达标，提前结束循环） */
-  issueCount: number
+  issueCount: number | undefined
+  /** 无法核对时不报告问题数。可附上逐项结果与未采纳的建议稿。 */
+  review?: Pick<SkillRoundTrace, 'checks' | 'status' | 'proposal'>
   /** 供模型下一轮定向修正的反馈说明 */
   feedback: string
   /** 展示给用户的本轮检查摘要 */
@@ -26,8 +29,10 @@ export interface RunSkillLoopOptions<T> {
   initial: T
   maxRounds: number
   signal?: AbortSignal
+  /** 默认比较计数，框架等语义评审可设置更严格的判优条件。 */
+  accept?(next: SkillLoopEvaluation<T>, previous: SkillLoopEvaluation<T>): boolean
   /** 对当前产物执行本地工具检查或对抗评审 */
-  evaluate(current: T, round: number): Promise<SkillLoopEvaluation<T>>
+  evaluate(current: T, round: number, previous?: SkillLoopEvaluation<T>): Promise<SkillLoopEvaluation<T>>
   /** 依据本轮反馈定向修正产物 */
   refine(current: T, evaluation: SkillLoopEvaluation<T>, round: number): Promise<T>
   /** 初始阶段展示标签 */
@@ -59,20 +64,23 @@ export async function runControlledSkillLoop<T>(options: RunSkillLoopOptions<T>)
     round: 1,
     phase: '检查诊断',
     summary: evaluation.summary,
+    ...evaluation.review,
     issuesFound: evaluation.issueCount
   })
 
-  if (evaluation.issueCount === 0 || options.maxRounds <= 0) {
+  if (evaluation.issueCount === undefined || evaluation.issueCount === 0 || options.maxRounds <= 0) {
     return { value: current, trace, improvedRounds }
   }
 
   for (let round = 1; round <= options.maxRounds; round += 1) {
-    if (options.signal?.aborted) break
+    if (options.signal?.aborted) throw new GatewayError('CancelledError', '已取消本次生成')
     let next: T
     try {
       next = await options.refine(current, evaluation, round)
     } catch (error) {
+      if (isCancelledError(error) || options.signal?.aborted) throw error
       trace.push({
+        ...(evaluation.review ? { ...evaluation.review, status: 'unverified' as const, issuesFound: evaluation.issueCount } : {}),
         round,
         phase: '自动修正',
         summary: `第 ${round} 轮修正未完成，已保留上一版合法结果（${error instanceof Error ? error.message.slice(0, 60) : '模型异常'}）`,
@@ -81,12 +89,14 @@ export async function runControlledSkillLoop<T>(options: RunSkillLoopOptions<T>)
       break
     }
 
-    const nextEval = await options.evaluate(next, round + 1)
-    const improved = nextEval.issueCount < evaluation.issueCount
+    const nextEval = await options.evaluate(next, round + 1, evaluation)
+    const improved = nextEval.issueCount !== undefined && evaluation.issueCount !== undefined &&
+      (options.accept ? options.accept(nextEval, evaluation) : nextEval.issueCount < evaluation.issueCount)
     trace.push({
       round,
       phase: '复检修正',
-      summary: improved
+      ...nextEval.review,
+      summary: nextEval.review ? nextEval.summary : improved
         ? `第 ${round} 轮修正生效：问题 ${evaluation.issueCount} → ${nextEval.issueCount}（${nextEval.summary}）`
         : `第 ${round} 轮未改善（${evaluation.issueCount} → ${nextEval.issueCount}），已回退保留更优版本`,
       issuesFound: nextEval.issueCount,

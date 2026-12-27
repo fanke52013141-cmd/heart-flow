@@ -81,7 +81,7 @@ try {
   await page.locator('.article-markdown-editor').fill('# 标题\n\n名称 | 数量\n--- | ---\n苹果 | 2')
   assert.equal(await visualEdit.isDisabled(), true, 'Tables cannot be converted by the basic editor')
   await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/articles')
-  await page.locator('.fact-check-panel > summary').click()
+  await page.locator('.fact-check-panel > summary').filter({ hasText: '事实核对' }).click()
   await page.getByText('没有识别到数字线索；仍请人工检查人物、观点和引用。').waitFor()
   await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/home')
   await page.getByRole('heading', {name:'作品管理'}).waitFor()

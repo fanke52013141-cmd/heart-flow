@@ -124,7 +124,9 @@ describe('数据层验证：polish 循环成本模型', () => {
     expect(reviseCalls).toBe(0)
     expect(untouched.summary).toBe('')
 
-    const fixed = await polishMarkdown(taintedSample(0, 3), { callRevise: async () => { reviseCalls += 1; return cleanSample(2) } })
+    // 在同一篇稿里添加独立套话，避免把更换样本或篡改标题当作润色成功。
+    const sample = cleanSample(0) + '\n\n' + CLICHES.map(word => word + '，还需改进。').join('')
+    const fixed = await polishMarkdown(sample, { callRevise: async () => { reviseCalls += 1; return cleanSample(0) } })
     expect(reviseCalls).toBe(1)
     expect(severity(fixed.markdown)).toBe(0)
     expect(fixed.summary).toContain('已达标')

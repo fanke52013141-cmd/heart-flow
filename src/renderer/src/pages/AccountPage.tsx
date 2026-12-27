@@ -1,3 +1,4 @@
+import { PreferenceManager } from '../components/EditingPreferences'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -1139,6 +1140,7 @@ function AccountMemoriesPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="账号记忆">
+      <PreferenceManager key={account.id} accountId={account.id} />
       <div className="dimension-add-column">
         <div className="dimension-add-row">
           <label className="field">

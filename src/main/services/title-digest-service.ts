@@ -1,3 +1,4 @@
+import { articleBrief, keepLines } from './editorial-context-builder.js'
 import MarkdownIt from 'markdown-it'
 import { installLayoutComponents } from './layout-components.js'
 import type {
@@ -51,7 +52,8 @@ export class TitleDigestService {
       ? serializeAccountXml(account.fields, account.redlines, { memories: account.memories, memoryLimit: 6 })
       : '<账号定位>通用创作</账号定位>'
     const systemPrompt = this.prompts.render('article.titles-digest')
-    const budget = contextBudget(this.database, input.providerId, input.model, systemPrompt + accountXml, 1800)
+    const requirements = articleBrief(this.database.workflow.getArticleBrief(article.currentVersionId), 'headline')
+    const budget = contextBudget(this.database, input.providerId, input.model, systemPrompt + accountXml + requirements, 6000)
     const clippedBody = markdown.length > budget ? `${markdown.slice(0, budget)}\n\n（后文因长度限制略）` : markdown
 
     const response = await this.gateway.chat({
@@ -66,7 +68,7 @@ export class TitleDigestService {
         { role: 'system', content: systemPrompt },
         {
           role: 'user',
-          content: [accountXml, `<文章正文>\n${escapeXml(clippedBody)}\n</文章正文>`].join('\n\n')
+          content: [accountXml, requirements, `<文章正文>\n${escapeXml(clippedBody)}\n</文章正文>`].filter(Boolean).join('\n\n')
         }
       ]
     }, { signal })
@@ -122,13 +124,15 @@ export class TitleDigestService {
   }
 
   /** 采纳备选稿：校验归属与版本后合并为原文章的新版本，复制证据并标记候选已采纳 */
-  adoptCandidate(input: { articleId: string; candidateId: string; expectedVersionId: string; expectedCandidateVersionId: string }): Article {
+  adoptCandidate(input: { articleId: string; candidateId: string; expectedVersionId: string; expectedCandidateVersionId: string; allowMissingKeep?: boolean }): Article {
     return this.database.atomic(() => {
       const original = this.database.getArticle(input.articleId)
       const candidate = this.database.getArticle(input.candidateId)
       if (!original || !candidate) throw new Error('原文章或候选已删除')
       if (original.currentVersionId !== input.expectedVersionId) throw new Error('原文章已有新版本，请重新比较后再决定如何修改')
       if (candidate.currentVersionId !== input.expectedCandidateVersionId) throw new Error('候选已有新版本，请重新比较后采纳')
+      if (!input.allowMissingKeep && keepLines(original.briefSummary).some(line => !candidate.rawMarkdown.includes(line)))
+        throw new Error('备选稿缺少逐字保留内容，请核对后再采纳')
       const issue = candidateBaselineIssue(original, candidate)
       if (issue) throw new Error(issue)
       this.database.workflow.assertSaved(original.id)
@@ -137,9 +141,8 @@ export class TitleDigestService {
       // A draft that was typed and then reverted is identical to V1; consume it now so it
       // cannot surface as a spurious conflict against the newly adopted V2.
       const draftRevision = this.database.workflow.getDraft(original.id)?.revision
-      const result = this.database.saveArticle({ ...original, rawMarkdown: candidate.rawMarkdown, providerId: candidate.providerId, model: candidate.model, source: 'revise', instruction: `采纳备选稿 ${candidate.id}`, expectedVersionId: input.expectedVersionId, draftRevision })
-      const evidence = this.database.workflow.getEvidence(candidate.currentVersionId)
-      if (evidence) this.database.workflow.saveEvidence(result.currentVersionId, evidence)
+      const result = this.database.saveArticle({ ...original, rawMarkdown: candidate.rawMarkdown, providerId: candidate.providerId, model: candidate.model, source: 'revise', instruction: `采纳备选稿 ${candidate.id}`, expectedVersionId: input.expectedVersionId, draftRevision },
+        { inheritVersionId: candidate.currentVersionId })
       this.database.workflow.adoptReviewCandidate(candidate.id)
       return result
     })

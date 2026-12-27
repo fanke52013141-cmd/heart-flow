@@ -8,10 +8,12 @@ import { capture } from './lib/evidence.mjs'
 
 const server = createServer(async (request, response) => {
   if (request.method !== 'POST' || request.url !== '/v1/chat/completions') return response.writeHead(404).end()
+  let body = ''
+  for await (const chunk of request) body += chunk
   response.setHeader('Content-Type', 'application/json')
   response.end(JSON.stringify({
     model: 'moliu-framework-smoke',
-    choices: [{ message: { content: '<框架><标题>先有框架，创作才有方向</标题><开头>从动笔前的混乱切入。</开头><论点一>框架先确定读者和核心承诺。</论点一><论点二>框架让素材有明确位置。</论点二><论点三>框架降低写作返工成本。</论点三><结尾>用可执行的下一步收束。</结尾></框架>' }, finish_reason: 'stop' }],
+    choices: [{ message: { content: body.includes('请检查框架的逻辑') ? '- 结尾需要给出一个可以操作的步骤' : '<框架><标题>先有框架，创作才有方向</标题><开头>从动笔前的混乱切入。</开头><论点一>框架先确定读者和核心承诺。</论点一><论点二>框架让素材有明确位置。</论点二><论点三>框架降低写作返工成本。</论点三><结尾>用可执行的下一步收束。</结尾></框架>' }, finish_reason: 'stop' }],
     usage: { prompt_tokens: 100, completion_tokens: 100 }
   }))
 })
@@ -153,11 +155,17 @@ try {
   await advanced.locator(':scope > summary').click()
   await advanced.getByRole('group', { name: '生成数量' }).getByRole('button', { name: '2 个', exact: true }).click()
   await advanced.getByRole('group', { name: '生成数量' }).getByRole('button', { name: '3 个', exact: true }).click()
+  await advanced.getByLabel(/多轮对抗 Skill/).check()
+  await advanced.getByLabel(/逐项复检/).check()
   await advanced.locator(':scope > summary').click()
   await window.getByLabel('补充主题（未选选题时必填）').fill('AI 创作者为什么需要内容框架')
   await window.getByRole('button', { name: '生成框架' }).click()
   await window.getByText('已生成 3 个可编辑框架').waitFor({ timeout: 30_000 })
   await window.getByText('先有框架，创作才有方向').first().waitFor()
+  const trace = window.locator('.framework-wall details').filter({ hasText: '对抗 Skill 轨迹' }).first()
+  await trace.locator('summary').first().click()
+  if (await trace.getByText(/重构未改变框架/).count() !== 3) throw new Error('三个框架的复检结果应分别显示为原样返回')
+  await trace.locator('summary').first().click()
   await window.setViewportSize({ width: 1280, height: 1024 })
   await capture(window, { path: resolve(artifactDir, 'framework-generation.png'), fullPage: false, animations: 'disabled' })
 

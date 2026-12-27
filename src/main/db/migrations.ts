@@ -177,6 +177,54 @@ export const MIGRATIONS: MigrationStep[] = [
         }
       }
     }
+  },
+  {
+    version: 11,
+    description: '按文章版本保存写作要求、框架和选用的写作规则，旧版本可无记录',
+    up(db) {
+      // 仅追加，删除文章时级联清理。旧构建回退使用迁移前备份，不降级改写旧稿。
+      db.exec(`CREATE TABLE IF NOT EXISTS article_briefs (
+        version_id TEXT PRIMARY KEY REFERENCES article_versions(id) ON DELETE CASCADE,
+        data_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS candidate_review_items (
+        candidate_id TEXT PRIMARY KEY REFERENCES articles(id) ON DELETE CASCADE,
+        items_json TEXT NOT NULL
+      )`)
+    }
+  },
+  {
+    version: 12,
+    description: '保存作者明确确认的表达偏好及其版本来源',
+    up(db) {
+      // 表内不复制原句。删除来源稿件或账号一并移除。回退使用迁移前备份。
+      db.exec(`CREATE TABLE IF NOT EXISTS editing_preferences (
+        id TEXT PRIMARY KEY,
+        account_id TEXT NOT NULL REFERENCES account_profiles(id) ON DELETE CASCADE,
+        article_id TEXT NOT NULL REFERENCES articles(id) ON DELETE CASCADE,
+        from_id TEXT NOT NULL REFERENCES article_versions(id) ON DELETE CASCADE,
+        version_id TEXT NOT NULL REFERENCES article_versions(id) ON DELETE CASCADE,
+        change_index INTEGER NOT NULL,
+        intent TEXT NOT NULL, scope TEXT NOT NULL, stage TEXT NOT NULL, genre TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        UNIQUE(account_id, from_id, version_id, change_index)
+      )`)
+    }
+  },
+  {
+    version: 13,
+    description: '按版本记录人工质量评价及框架的内容价值与论证',
+    up(db) {
+      // 两张表均为可选元数据，回退时使用迁移前备份。
+      db.exec(`CREATE TABLE IF NOT EXISTS editorial_quality (
+        version_id TEXT PRIMARY KEY REFERENCES article_versions(id) ON DELETE CASCADE,
+        data_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS framework_plans (
+        version_id TEXT PRIMARY KEY REFERENCES framework_versions(id) ON DELETE CASCADE,
+        data_json TEXT NOT NULL
+      )`)
+    }
   }
 ]
 

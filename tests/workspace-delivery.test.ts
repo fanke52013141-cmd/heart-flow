@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process'
+import { handoffData, sectionIndex } from '../src/main/services/article-handoff.js'
+import { extractFactCandidates } from '../src/shared/fact-candidates.js'
 import { describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -315,5 +318,100 @@ describe('整库备份与恢复', () => {
     writeFileSync(join(bundle, 'moliu.db'), 'not a database', 'utf8')
     await expect(workspace.restoreBackup({ bundleDir: bundle })).rejects.toThrow('校验不一致')
     database.close()
+  })
+})
+
+describe('Q21 心流母稿交接', () => {
+  it('只导出允许的正文字段，排除图片、编辑批注、账号、规则和素材', async () => {
+    const db = new AppDatabase(':memory:')
+    try {
+      const root = tempDataDir('handoff')
+      const workspace = new WorkspaceService(db, root)
+      const input = { materialIds: [], manualOutline: '私人提纲', status: 'locked' as const, source: 'manual' as const,
+        rawMarkdown: '# 标题\n\n见下文。<!-- 私人批注 -->\n\n## 正文\n\n文字。\n\n![私密封面](moliu-asset://assets/private.png)' }
+      const article = db.saveArticle(input, { snapshot: {
+        brief: { genre: 'explainer', reader: '私人读者备注' }, accountRules: '私人红线', manualOutline: input.manualOutline,
+        skills: [{id: 'test', name: '私人规则', content: '私人提示词'}]
+      } })
+      const exportInput = { articleId: article.id, expectedVersionId: article.currentVersionId, format: 'handoff' as const, targetDir: root }
+      const first = await workspace.exportArticle(exportInput)
+      expect(first.handoffStatus).toBe('approved')
+      const second = await workspace.exportArticle(exportInput)
+      expect(second.path).not.toBe(first.path)
+      const file = readFileSync(join(first.path!, 'handoff.json'), 'utf8')
+      const body = readFileSync(join(first.path!, 'article.md'), 'utf8')
+      expect(JSON.parse(file)).toMatchObject({ schema: 1, articleId: article.id, versionId: article.currentVersionId,
+        status: 'approved', allowedAssets: [], publishAuthorized: false, pending: [], genre: 'explainer' })
+      expect(body).toContain('文字。')
+      expect(body + file).not.toMatch(/私人|私密|private|moliu-asset/)
+      expect(readFileSync(join(second.path!, 'handoff.json'), 'utf8')).toBe(file)
+      expect(db.getArticle(article.id)?.rawMarkdown).toBe(input.rawMarkdown)
+    } finally { db.close() }
+  })
+
+  it('章节内容变更只改变对应摘要，插入章节后其他章节保持原 ID，不把代码内的标题当章节', () => {
+    const common = '## 保持\n\n内容\n\n~~~\n## 示例\n~~~'
+    const old = sectionIndex('# 主标题\n\n## 改动\n\n甲\n\n' + common)
+    const next = sectionIndex('# 主标题\n\n## 新增\n\n## 改动\n\n乙\n\n' + common)
+    expect(old).toHaveLength(3)
+    expect(next[2].id).toBe(old[1].id)
+    expect(next[2].sha256).not.toBe(old[1].sha256)
+    expect(next[3]).toMatchObject({ id: old[2].id, sha256: old[2].sha256 })
+    const duplicates = sectionIndex('## 同名\n\n## 同名')
+    expect(duplicates[0].id).not.toBe(duplicates[1].id)
+  })
+
+  it('未锁定、事实未确认和备选稿仅供审阅，核对后仍无发布授权', () => {
+    const db = new AppDatabase(':memory:')
+    try {
+      const article = db.saveArticle({ materialIds: [], manualOutline: '', rawMarkdown: '# 试读\n\n节约 20 分钟。', status: 'draft', source: 'manual' })
+      const locked = db.setArticleLocked(article.id, true)
+      expect(handoffData(db, locked).manifest.status).toBe('draft')
+      db.workflow.setFactConfirmation(article.currentVersionId, extractFactCandidates(article.rawMarkdown)[0].key, true)
+      expect(handoffData(db, article).manifest.status).toBe('draft')
+      expect(handoffData(db, locked).manifest).toMatchObject({ status: 'approved', publishAuthorized: false })
+      expect(handoffData(db, { ...locked, reviewCandidateOf: { articleId: 'original', taskId: 'task' } }).manifest.status).toBe('draft')
+      expect(handoffData(db, { ...locked, briefSummary: { skillNames: [], keep: '必保句' } }).manifest.status).toBe('draft')
+      for (const rawMarkdown of ['位置 C:\\Users\\private\\draft.md', '/home/test/doc', '<!-- 未闭合', '![图][local]'])
+        expect(() => handoffData(db, { ...locked, rawMarkdown })).toThrow('请检查')
+    } finally { db.close() }
+  })
+
+  it('Agent 对比脚本按章节识别受影响任务，重复检查不改写任务记录', async () => {
+    const root = tempDataDir('agent-diff')
+    const db = new AppDatabase(':memory:')
+    try {
+      const service = new WorkspaceService(db, root)
+      const first = db.saveArticle({ materialIds: [], manualOutline: '', rawMarkdown: '# 题目\n\n## 说明\n\n旧句。\n\n## 配图\n\n图例。', status: 'locked', source: 'manual' })
+      const options = { articleId: first.id, format: 'handoff' as const, targetDir: root }
+      const a = (await service.exportArticle({ ...options, expectedVersionId: first.currentVersionId })).path!
+      const data = handoffData(db, first).manifest
+      const tasks = data.sections.map(section => ({ articleId: first.id, versionId: first.currentVersionId, id: section.id, sectionIds: [section.id] }))
+      const path = join(root, 'tasks.json')
+      const json = JSON.stringify([...tasks, { id: 'missing' }])
+      writeFileSync(path, json)
+      const next = db.saveArticle({ ...first, source: 'manual', rawMarkdown: first.rawMarkdown.replace('旧句', '新句') })
+      db.setArticleLocked(first.id, true)
+      const b = (await service.exportArticle({ ...options, expectedVersionId: next.currentVersionId })).path!
+      const run = (to: string) => JSON.parse(execFileSync(process.execPath, ['scripts/compare-handoffs.mjs', a, to, path], { encoding: 'utf8' }))
+        .tasks.map((item: { needsReview: boolean }) => item.needsReview)
+      expect(run(a)).toEqual([false, false, false, true])
+      expect(run(b)).toEqual([false, true, false, true])
+      expect(readFileSync(path, 'utf8')).toBe(json)
+    } finally { db.close() }
+  })
+
+  it('导出时校验版本与未保存的本地草稿，取消不写文件', async () => {
+    const db = new AppDatabase(':memory:')
+    try {
+      const service = new WorkspaceService(db, tempDataDir('handoff-guard'))
+      const article = db.saveArticle({ materialIds: [], manualOutline: '', rawMarkdown: '# 示例', status: 'draft', source: 'manual' })
+      const request = { articleId: article.id, expectedVersionId: article.currentVersionId, format: 'handoff' as const }
+      await expect(service.exportArticle(request)).resolves.toEqual({ path: null })
+      await expect(service.exportArticle({ ...request, targetDir: tmpdir() })).rejects.toThrow('数据目录')
+      await expect(service.exportArticle({ ...request, expectedVersionId: 'old' })).rejects.toThrow('新版本')
+      db.workflow.saveDraft({ articleId: article.id, baseVersionId: article.currentVersionId, content: '# 暂存', expectedRevision: 0 })
+      await expect(service.exportArticle(request)).rejects.toThrow('暂存')
+    } finally { db.close() }
   })
 })

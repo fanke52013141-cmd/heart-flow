@@ -46,7 +46,7 @@ const api: MoliuApi = {
     bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
     getDataPath: () => ipcRenderer.invoke('app:data-path'),
     openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
-    exportArticle: (input: { articleId: string; format: 'markdown' | 'html'; targetDir?: string }) =>
+    exportArticle: input =>
       ipcRenderer.invoke('app:export-article', input),
     exportLayout: (input: { layoutId: string; targetDir?: string }) => ipcRenderer.invoke('app:export-layout', input),
     exportLayoutImage: input => ipcRenderer.invoke('app:export-layout-image', input),
@@ -109,6 +109,7 @@ const api: MoliuApi = {
   writingSkills: {
     list: () => ipcRenderer.invoke('writing-skills:list'),
     add: input => ipcRenderer.invoke('writing-skills:add', input),
+    setGenre: input => ipcRenderer.invoke('writing-skills:set-genre', input),
     remove: id => ipcRenderer.invoke('writing-skills:remove', id)
   },
   prompts: {
@@ -136,6 +137,9 @@ const api: MoliuApi = {
     listPlatformAccounts: (profileId: string) => ipcRenderer.invoke('accounts:platforms:list', profileId),
     addPlatformAccount: (input: AddAccountPlatformInput) => ipcRenderer.invoke('accounts:platforms:add', input),
     removePlatformAccount: (id: string) => ipcRenderer.invoke('accounts:platforms:remove', id),
+    preferences: id => ipcRenderer.invoke('accounts:preferences:list', id),
+    savePreference: input => ipcRenderer.invoke('accounts:preferences:save', input),
+    togglePreference: input => ipcRenderer.invoke('accounts:preferences:toggle', input),
     listMemories: (profileId: string) => ipcRenderer.invoke('accounts:memories:list', profileId),
     addMemory: (input: AddAccountMemoryInput) => ipcRenderer.invoke('accounts:memories:add', input),
     removeMemory: (id: string) => ipcRenderer.invoke('accounts:memories:remove', id),
@@ -219,6 +223,9 @@ const api: MoliuApi = {
     }
   },
   articles: {
+    analysePlan: input => ipcRenderer.invoke('articles:analyse-plan', input),
+    quality: id => ipcRenderer.invoke('articles:quality', id),
+    rate: input => ipcRenderer.invoke('articles:rate', input),
     getSummary: (id) => ipcRenderer.invoke('articles:summary', id),
     list: () => ipcRenderer.invoke('articles:list'),
     listSummaries: (query) => ipcRenderer.invoke('articles:summaries', query),

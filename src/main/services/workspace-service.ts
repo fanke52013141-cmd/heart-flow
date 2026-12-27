@@ -1,10 +1,11 @@
+import { writeHandoff } from './article-handoff.js'
 import { dialog } from 'electron'
 import { copyFile, mkdir, readFile, readdir, stat, writeFile, rename, rm } from 'node:fs/promises'
 import { constants } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { createHash, randomUUID } from 'node:crypto'
 import { basename, extname, join, resolve, sep } from 'node:path'
-import type { LayoutPresetPackage, LocalFileResult } from '../../shared/contracts.js'
+import type { ArticleExportInput, ArticleExportResult, LayoutPresetPackage, LocalFileResult } from '../../shared/contracts.js'
 import type { AppDatabase } from '../database.js'
 import { renderLayoutMarkdown } from './article-layout-service.js'
 import { gooseIconBytes } from './layout-goose-icons.js'
@@ -13,7 +14,7 @@ import { xiaohongshuPackageBody } from './layout-xiaohongshu.js'
 import { writePublishCardPackage } from './publish-card-export.js'
 import { localAssetNames, replaceLocalAssets } from './local-assets.js'
 
-export type ExportFormat = 'markdown' | 'html'
+export type ExportFormat = ArticleExportInput['format']
 
 /**
  * 本地交付与数据安全：把文章导出成 Markdown / 自包含 HTML（图片转 data URI），
@@ -40,7 +41,14 @@ export class WorkspaceService {
     return absolute
   }
 
-  async exportArticle(input: { articleId: string; format: ExportFormat; targetDir?: string }): Promise<LocalFileResult> {
+  async exportArticle(input: ArticleExportInput): Promise<ArticleExportResult> {
+    if (input.format === 'handoff') {
+      if (!input.expectedVersionId) throw new Error('请指定要交接的已保存版本')
+      this.database.workflow.assertCurrentSavedVersion(input.articleId, input.expectedVersionId)
+      const directory = input.targetDir ? this.insideData(input.targetDir) : await this.pickDirectory([formatFilter('母稿包', ['md', 'json'])])
+      if (!directory) return { path: null }
+      return writeHandoff(this.database, directory, input.articleId, input.expectedVersionId)
+    }
     const article = this.database.getArticle(input.articleId)
     if (!article) throw new Error('文章不存在')
     this.database.workflow.assertSaved(article.id)

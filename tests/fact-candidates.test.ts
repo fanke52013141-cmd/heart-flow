@@ -9,6 +9,14 @@ describe('事实核对线索', () => {
     expect(items.map(item => item.token)).toEqual(['2026 年', '2025 年', '120 万元'])
     for (const item of items) expect(text.slice(item.start, item.end)).toBe(item.token)
   })
+  it('跳过链接地址、行内代码和编号，保留中文数量、倍率、时长和比例的原文位置', () => {
+    const text = '1. 三十分钟内增加两倍。占百分之十，下降 2.5 个百分点。\n[引用](https://test.local/999) `demo7` 12000 元\n```\n2026\n```'
+    const items = extractFactCandidates(text)
+    expect(items.map(item => item.token)).toEqual(['三十分钟', '两倍', '百分之十', '2.5 个百分点', '12000 元'])
+    for (const item of items) expect(text.slice(item.start, item.end)).toBe(item.token)
+    expect(extractFactCandidates('12 人。'.repeat(103))).toHaveLength(100)
+  })
+
   it('人工确认属于具体版本，恢复旧版本或修改正文不会沿用其他版本的确认', () => {
     const db = new AppDatabase(':memory:')
     const article = db.saveArticle({ materialIds: [], manualOutline: '', status: 'draft', source: 'manual', rawMarkdown: '# 标题\n\n共有 10 人。' })

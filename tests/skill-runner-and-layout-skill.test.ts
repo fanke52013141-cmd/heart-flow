@@ -68,6 +68,11 @@ describe('Batch C: controlled multi-turn Skill runner & three heavy-stage Skills
             content = '<框架><标题>初版标题</标题><开头>初版开头</开头><论点一>初版一</论点一><论点二>初版二</论点二><论点三>初版三</论点三><结尾>初版结尾</结尾></框架>'
           } else if (call === 2) {
             content = '- 论点一过于空泛，缺少具体场景对比\n- 结尾未回应读者实操疑虑'
+          } else if (call === 4) {
+            content = JSON.stringify({ newRisk: false, checks: [
+              { id: 'F1', state: 'fixed', section: '论点一', quote: '强化论点一', reason: '补了场景对比' },
+              { id: 'F2', state: 'fixed', section: '结尾', quote: '可落地步骤', reason: '给了操作步骤' }
+            ] })
           } else {
             content = '<框架><标题>重构后标题</标题><开头>具体场景切入</开头><论点一>强化论点一</论点一><论点二>强化论点二</论点二><论点三>强化论点三</论点三><结尾>可落地步骤</结尾></框架>'
           }
@@ -87,10 +92,11 @@ describe('Batch C: controlled multi-turn Skill runner & three heavy-stage Skills
         model: 'm1',
         count: 1,
         research: false,
-        useSkill: true
+        useSkill: true, verifySkill: true
       })
 
       expect(result.frameworks).toHaveLength(1)
+      expect(call).toBe(4)
       expect(result.frameworks[0]!.sections[0]!.content).toBe('重构后标题')
       expect(result.skillTrace?.some((step) => step.improved === true)).toBe(true)
     } finally {
@@ -151,7 +157,7 @@ describe('Batch C: controlled multi-turn Skill runner & three heavy-stage Skills
     }
   })
 
-  it('polishMarkdown detects ungrounded numeric percentage claims against evidence fragments', async () => {
+  it('Q11 单独的数字核对线索不触发改写，不删除推算结果', async () => {
     const seenInstructions: string[] = []
     const outcome = await polishMarkdown(
       '# 标题\n\n测试表明这套流程把团队效率提升了 98.7%，效果非常显著。',
@@ -164,9 +170,9 @@ describe('Batch C: controlled multi-turn Skill runner & three heavy-stage Skills
       }
     )
 
-    expect(seenInstructions[0]).toContain('98.7%')
-    expect(outcome.rounds).toHaveLength(1)
-    expect(outcome.rounds[0]!.improved).toBe(true)
-    expect(outcome.markdown).not.toContain('98.7%')
+    expect(seenInstructions).toEqual([])
+    expect(outcome.rounds).toHaveLength(0)
+    expect(outcome.markdown).toContain('98.7%')
+    expect(outcome.summary).toContain('事实核对')
   })
 })

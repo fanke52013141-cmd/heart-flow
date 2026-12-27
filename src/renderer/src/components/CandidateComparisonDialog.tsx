@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import type { Article } from '../../../shared/contracts'
-import { candidateBaselineIssue } from '../../../shared/review-revision'
+import { candidateBaselineIssue, compareRevisionItems } from '../../../shared/review-revision'
 import { diffLines } from '../../../shared/text-diff'
 import { useWorkDraft } from '../hooks/useWorkDraft'
 import { errorMessage } from '../lib'
@@ -41,6 +41,11 @@ export function CandidateComparisonDialog({ pair, onClose, onAdopted, onRetry, o
   const blocking = candidateBaselineIssue(original, candidate)
   const ready = !busy && source.status === 'saved' && copy.status === 'saved'
   const rows = useMemo(() => diffLines(original.rawMarkdown, candidate.rawMarkdown), [original.rawMarkdown, candidate.rawMarkdown])
+  const checks = useMemo(() => compareRevisionItems(candidate.revisionItems ?? [], original.rawMarkdown, candidate.rawMarkdown, rows),
+    [original, candidate, rows])
+  const missing = original.briefSummary?.keep?.split(/\r?\n/).map(text => text.trim()).filter(text => text && !candidate.rawMarkdown.includes(text)) ?? []
+  const [confirmedVersion, setConfirmedVersion] = useState('')
+  const requireCheck = missing.length > 0 && confirmedVersion !== candidate.currentVersionId
   const added = rows.filter(row => row.kind === 'added').length
   const removed = rows.filter(row => row.kind === 'removed').length
   const unchanged = !added && !removed
@@ -80,11 +85,12 @@ export function CandidateComparisonDialog({ pair, onClose, onAdopted, onRetry, o
     await compareAgain()
   }
   async function adopt(): Promise<void> {
-    if (!ready || source.dirty || copy.dirty || blocking || unchanged || view !== 'diff') return
+    if (requireCheck || !ready || source.dirty || copy.dirty || blocking || unchanged || view !== 'diff') return
     await Promise.all([source.flush(), copy.flush()])
     const saved = await window.moliu.articles.adoptCandidate({
       articleId: original.id, candidateId: candidate.id,
-      expectedVersionId: original.currentVersionId, expectedCandidateVersionId: candidate.currentVersionId
+      expectedVersionId: original.currentVersionId, expectedCandidateVersionId: candidate.currentVersionId,
+      allowMissingKeep: missing.length > 0 && !requireCheck
     })
     // The save itself is already committed; a cache refresh failure is not an adoption failure.
     await source.markSaved({ currentVersionId: saved.currentVersionId, consumedContent: original.rawMarkdown, rebase: false })
@@ -114,6 +120,22 @@ export function CandidateComparisonDialog({ pair, onClose, onAdopted, onRetry, o
           <button className="button compact secondary" aria-pressed={view === 'edit'} disabled={busy || copy.status === 'loading'} onClick={() => setView('edit')}>编辑备选稿</button>
         </div>
       </div>
+      {!blocking && view === 'diff' && !copy.dirty && !source.dirty && <>
+        {missing.length > 0 && <div className="inline-alert" role="alert">
+          <p>备选稿缺少逐字保留内容，请先编辑补回或确认放弃本次保留要求。</p>
+          {missing.map((text, i) => <p key={i}>{text}</p>)}
+          <label><input type="checkbox" checked={!requireCheck} onChange={event => setConfirmedVersion(event.target.checked ? candidate.currentVersionId : '')} />我已核对，允许本次采纳</label>
+        </div>}
+        {checks.length > 0 && <details className="article-brief editorial-input-summary">
+          <summary>逐条核对 · 生成时选中的 {checks.length} 条意见</summary>
+          {checks.map((check, index) => <section key={check.id}>
+            <strong>{index + 1}. {check.position} · {check.result}</strong>
+            <p>问题　{check.issue}</p><p>建议　{check.suggestion}</p>
+            {check.anchor && <p>原句　{check.anchor}</p>}
+            {check.after && <p>改后　{check.after}</p>}
+          </section>)}
+        </details>}
+      </>}
       {blocking && <p role="alert" className="inline-alert">{blocking}</p>}
       {source.dirty && <p role="alert" className="inline-alert">原文有未保存修改，请先回原文保存。</p>}
       {copy.dirty && <p role="status" className="inline-alert">{copy.conflict ? '备选稿已变更，本地暂存基于旧版。请打开备选稿核对或另存。' : '备选稿有本地修改，保存后再对比采纳。'}
@@ -144,7 +166,7 @@ export function CandidateComparisonDialog({ pair, onClose, onAdopted, onRetry, o
         {(blocking || source.dirty) && <button className="button secondary compact" disabled={!ready} onClick={() => { onClose(); openArticle(original.id) }}>回原文</button>}
         {view === 'edit' ? <button className="button primary" disabled={busy || !copy.dirty || copy.conflict || !copy.draft.trim() || copy.status === 'error'} onClick={() => void perform(saveCandidate)}>保存备选稿</button>
           : view === 'full' ? <button className="button primary" disabled={busy} onClick={() => setView('diff')}>核对差异</button>
-          : <button className="button primary" disabled={!ready || Boolean(error || blocking) || source.dirty || copy.dirty || unchanged}
+          : <button className="button primary" disabled={requireCheck || !ready || Boolean(error || blocking) || source.dirty || copy.dirty || unchanged}
             onClick={() => void perform(adopt)}>采纳为原文章新版本</button>}
       </footer>
     </ModalBase>

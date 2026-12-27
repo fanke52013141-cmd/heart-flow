@@ -127,6 +127,11 @@ html[data-writing-focus="true"] .articles-page .article-editor.layout-desk.two-c
 .article-composer-body .article-outline-field textarea { min-height: 84px; }
 .article-composer-body .article-outline-field textarea[aria-invalid='true'] { border-color: var(--danger); }
 .article-composer-body .editorial-input-summary { margin: 0; }
+.article-brief-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: var(--space-md); margin-block: var(--space-md); }
+.article-brief-fields .field { margin: 0; }
+.article-brief .check-line { display: flex; align-items: center; gap: var(--space-sm); min-block-size: 32px; }
+.article-brief :is(p, label) { overflow-wrap: anywhere; white-space: pre-wrap; }
+.article-brief .text-button { margin-inline-start: var(--space-sm); }
 .article-composer-body .article-inherited-materials { margin: 0; padding: var(--space-sm) var(--space-md); }
 .article-composer-options { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-md); }
 .article-composer-options > .composer-advanced { grid-column: 2; }
@@ -233,3 +238,32 @@ html[data-writing-focus="true"] .articles-page .article-editor.layout-desk.two-c
 }
 
 .article-visual-help { padding: var(--space-xs) var(--space-sm); color: var(--text-tertiary); }
+.preference-body { display: grid; gap: var(--space-md); min-width: 0; overflow-wrap: anywhere; }
+.preference-body p { margin: 0; }
+.preference-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: var(--space-sm); }
+.preference-fields .field { min-width: 0; margin: 0; }
+.preference-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); border-bottom: 1px solid var(--border-subtle); padding-block: var(--space-sm); }
+.preference-row summary { cursor: pointer; color: var(--text-secondary); }
+.preference-example { padding: var(--space-md); background: var(--surface-strong); border-radius: var(--radius-md); white-space: pre-wrap; overflow-wrap: anywhere; }
+.plan-body { display: grid; gap: var(--space-sm); min-width: 0; margin-block: var(--space-md); overflow-wrap: anywhere; }
+.plan-body .field, .plan-body p { margin: 0; }
+.plan-body .article-brief-fields { margin-block: var(--space-xs); }
+.plan-suggestions { display: grid; gap: var(--space-sm); padding: var(--space-md); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.plan-suggestions .text-button { margin-inline-start: var(--space-sm); }
+.purpose-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, 30%); gap: var(--space-sm); align-items: center; }
+.quality-scale { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--space-xs); margin-block-start: var(--space-xs); }
+.quality-scale .button { padding-inline: 0; min-width: 0; border: 1px solid var(--border); }
+.quality-scale .button[aria-pressed="true"] { background: var(--primary-container); color: var(--on-primary-container); border-color: var(--primary); }
+
+/* 评分时单独滚动侧栏，避免把需要核对的正文一起滚出屏幕。 */
+@media (min-width: 1280px) {
+  @container article-workspace (width > 900px) {
+    .articles-page .article-editor:has(.quality-panel) { grid-template-rows: minmax(0, 1fr); }
+    .articles-page .article-editor:has(.quality-panel) > :is(.article-canvas, .article-rail) {
+      min-height: 0;
+      overflow-y: auto;
+      overscroll-behavior-y: contain;
+    }
+    .articles-page .article-rail:has(.quality-panel) > * { flex-shrink: 0; }
+  }
+}

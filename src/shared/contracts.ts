@@ -1,3 +1,4 @@
+import type { QualityRecord, PlanRequest, EditorialPlan, Purposes, Purpose } from './editorial-quality.js'
 export type ProviderProtocol = 'openai-compatible'
 /**
  * 模型类型：同一供应商可同时挂文本、生图与搜索模型（free-creation 策略）。
@@ -694,7 +695,7 @@ export interface SaveTopicInput {
   assessment?: TopicAssessment
 }
 
-export interface MaterialFragment { id: string; materialId: string; versionId: string; title: string; sourceUrl?: string; start: number; end: number; text: string }
+export interface MaterialFragment { purpose?: Purpose; id: string; materialId: string; versionId: string; title: string; sourceUrl?: string; start: number; end: number; text: string }
 export interface MaterialContext { fragments: MaterialFragment[]; totalChars: number; usedChars: number; omittedChars: number; text: string }
 
 export interface GenerateTopicsInput {
@@ -815,11 +816,23 @@ export interface AddFileMaterialInput {
 export type FrameworkStatus = 'draft' | 'locked'
 export interface FrameworkTemplate { id: string; name: string; sections: string[]; isDefault: boolean; isSystem: boolean; createdAt: string; updatedAt: string }
 export interface FrameworkSection { name: string; content: string }
-export interface Framework { id: string; topicId?: string; accountId?: string; materialIds: string[]; templateId?: string; manualTopic: string; status: FrameworkStatus; currentVersionId: string; isCurrent: boolean; versionCount: number; sections: FrameworkSection[]; rawXml: string; providerId?: string; model?: string; importSource?: ContentImportSource; createdAt: string; updatedAt: string; references: ArtifactReference[] }
+export interface Framework { plan?: EditorialPlan; purposes?: Purposes; id: string; topicId?: string; accountId?: string; materialIds: string[]; templateId?: string; manualTopic: string; status: FrameworkStatus; currentVersionId: string; isCurrent: boolean; versionCount: number; sections: FrameworkSection[]; rawXml: string; providerId?: string; model?: string; importSource?: ContentImportSource; createdAt: string; updatedAt: string; references: ArtifactReference[] }
 /** 框架历史版本快照（倒序；载入后保存即成为新版本） */
 export interface FrameworkVersion { id: string; versionNumber: number; providerId?: string; model?: string; sections: FrameworkSection[]; createdAt: string }
 /** 多轮交互 Skill 单轮执行轨迹（透明展示挑刺/工具检查/自动修正过程） */
+export interface FrameworkCheck {
+  id: string
+  issue: string
+  state: 'fixed' | 'open' | 'unknown'
+  section?: string
+  quote?: string
+  reason?: string
+}
 export interface SkillRoundTrace {
+  candidateIndex?: number
+  status?: 'verified' | 'open' | 'unchanged' | 'unverified' | 'risk'
+  checks?: FrameworkCheck[]
+  proposal?: FrameworkSection[]
   round: number
   phase: string
   summary: string
@@ -827,7 +840,7 @@ export interface SkillRoundTrace {
   improved?: boolean
 }
 
-export interface GenerateFrameworksInput { topicId?: string; accountId?: string; materialIds: string[]; templateId: string; manualTopic?: string; providerId: string; model: string; count: number; /** 深度预研：先用搜索模型抓取选题相关公开资料注入框架生成（借鉴 STORM 多视角提问），无搜索配置时自动跳过 */ research?: boolean; /** 多轮对抗查证 Skill：初版骨架 → 质疑挑刺与素材核验 → 重构框架 */ useSkill?: boolean }
+export interface GenerateFrameworksInput { plan?: EditorialPlan; purposes?: Purposes; topicId?: string; accountId?: string; materialIds: string[]; templateId: string; manualTopic?: string; providerId: string; model: string; count: number; /** 深度预研：先用搜索模型抓取选题相关公开资料注入框架生成（借鉴 STORM 多视角提问），无搜索配置时自动跳过 */ research?: boolean; /** 多轮对抗查证 Skill：初版骨架 → 质疑挑刺与素材核验 → 重构框架 */ useSkill?: boolean; verifySkill?: boolean }
 export interface FrameworkResearchStatus {
   status: 'used' | 'skipped' | 'disabled' | 'empty' | 'failed'
   count: number
@@ -835,16 +848,32 @@ export interface FrameworkResearchStatus {
 }
 export interface GenerateFrameworksResult { frameworks: Framework[]; failed: Array<{ index: number; message: string; taskId?: string }>; research?: FrameworkResearchStatus; skillTrace?: SkillRoundTrace[] }
 /** 框架单条重试：沿用失败项当时的完整输入重新生成一个候选 */
-export interface RetryFrameworkInput { topicId?: string; accountId?: string; materialIds: string[]; templateId: string; manualTopic?: string; providerId: string; model: string; research?: boolean; useSkill?: boolean }
-export interface SaveFrameworkInput { id?: string; topicId?: string; accountId?: string; materialIds: string[]; templateId?: string; manualTopic: string; status: FrameworkStatus; sections: FrameworkSection[]; providerId?: string; model?: string }
+export interface RetryFrameworkInput { plan?: EditorialPlan; purposes?: Purposes; topicId?: string; accountId?: string; materialIds: string[]; templateId: string; manualTopic?: string; providerId: string; model: string; research?: boolean; useSkill?: boolean; verifySkill?: boolean }
+export interface SaveFrameworkInput { plan?: EditorialPlan; purposes?: Purposes; id?: string; topicId?: string; accountId?: string; materialIds: string[]; templateId?: string; manualTopic: string; status: FrameworkStatus; sections: FrameworkSection[]; providerId?: string; model?: string }
 export interface SaveFrameworkTemplateInput { id?: string; name: string; sections: string[]; isDefault: boolean }
 
 export type ArticleStatus = 'draft' | 'locked'
 export type ArticleVersionSource = 'generate' | 'revise' | 'manual' | 'restore'
 export interface ArticleVersion { id: string; articleId: string; versionNumber: number; source: ArticleVersionSource; instruction?: string; providerId?: string; model?: string; label?: string; rawMarkdown: string; createdAt: string }
-export interface Article { id: string; reviewCandidateOf?: { articleId: string; taskId: string }; frameworkId?: string; accountId?: string; materialIds: string[]; manualOutline: string; status: ArticleStatus; currentVersionId: string; versionCount: number; rawMarkdown: string; providerId?: string; model?: string; importSource?: ContentImportSource; createdAt: string; updatedAt: string; versions: ArticleVersion[]; references: ArtifactReference[] }
+export interface AuthorBrief {
+  plan?: EditorialPlan
+  purposes?: Purposes
+  genre?: import('./writing-genres.js').WritingGenre
+  reader?: string
+  question?: string
+  stance?: string
+  /** 每行一条希望原样保留的文字。 */
+  keep?: string
+}
+export interface ArticleBriefSummary extends AuthorBrief {
+  topic?: string
+  skillNames: string[]
+  frameworkVersionId?: string
+}
+export type RevisionItem = Pick<ReviewProblem, 'id' | 'position' | 'issue' | 'anchor' | 'suggestion'>
+export interface Article { id: string; briefSummary?: ArticleBriefSummary; revisionItems?: RevisionItem[]; reviewCandidateOf?: { articleId: string; taskId: string }; frameworkId?: string; accountId?: string; materialIds: string[]; manualOutline: string; status: ArticleStatus; currentVersionId: string; versionCount: number; rawMarkdown: string; providerId?: string; model?: string; importSource?: ContentImportSource; createdAt: string; updatedAt: string; versions: ArticleVersion[]; references: ArtifactReference[] }
 export type AccountSelection = { mode: 'inherit' } | { mode: 'none' } | { mode: 'specific'; accountId: string }
-export interface GenerateArticlesInput { frameworkId?: string; accountId?: string; accountSelection?: AccountSelection; materialIds: string[]; manualOutline?: string; providerId: string; model: string; count: number; /** 文风体检自动修正：候选生成后执行"体检→按意见改写→复检"循环（上限 2 轮，防退化），轨迹写入生成结果消息 */ polish?: boolean }
+export interface GenerateArticlesInput { brief?: AuthorBrief; writingSkillIds?: string[]; frameworkId?: string; accountId?: string; accountSelection?: AccountSelection; materialIds: string[]; manualOutline?: string; providerId: string; model: string; count: number; /** 文风体检自动修正：候选生成后执行"体检→按意见改写→复检"循环（上限 2 轮，防退化），轨迹写入生成结果消息 */ polish?: boolean }
 export interface GenerateArticlesResult { articles: Article[]; failed: Array<{ index: number; message: string }>; requestId?: string }
 export interface ReviseArticleInput { articleId: string; revisionMode: 'new-version' | 'new-candidates'; instruction: string; alignFramework: boolean; providerId: string; model: string; count: number; baseMarkdown?: string; expectedVersionId?: string; draftRevision?: number }
 export interface ReviseArticleResult extends GenerateArticlesResult {}
@@ -856,7 +885,7 @@ export interface GenerateTitlesDigestResult { titles: TitleCandidate[]; digest: 
 export type ContentCompletion = 'complete' | 'truncated' | 'interrupted' | 'blocked' | 'unverified' | 'invalid'
 export interface CreationResult { index: number; status: 'pending' | 'running' | 'succeeded' | 'failed'; content: string; completion?: ContentCompletion; message: string; articleId?: string }
 export interface CreationRequest { id: string; kind: 'generate' | 'revise'; articleId?: string; title: string; createdAt: string; results: CreationResult[] }
-export interface SaveArticleInput { id?: string; frameworkId?: string; accountId?: string; materialIds: string[]; manualOutline: string; status: ArticleStatus; rawMarkdown: string; source: ArticleVersionSource; instruction?: string; providerId?: string; model?: string; expectedVersionId?: string; draftRevision?: number }
+export interface SaveArticleInput { id?: string; brief?: AuthorBrief; writingSkillIds?: string[]; frameworkId?: string; accountId?: string; materialIds: string[]; manualOutline: string; status: ArticleStatus; rawMarkdown: string; source: ArticleVersionSource; instruction?: string; providerId?: string; model?: string; expectedVersionId?: string; draftRevision?: number }
 export interface WorkDraft { articleId: string; baseVersionId: string; content: string; revision: number; updatedAt: string }
 export interface SaveWorkDraftInput { articleId: string; baseVersionId: string; content: string; expectedRevision?: number }
 export type ArticleSummary = Omit<Article, 'versions' | 'references' | 'rawMarkdown'> & { title: string; draftTitle?: string; excerpt: string; hasWorkDraft: boolean; layoutStale: boolean; publicationStatus?: PublicationStatus }
@@ -866,7 +895,7 @@ export interface RestoreArticleVersionInput { articleId: string; versionId: stri
 export interface RenameArticleVersionInput { articleId: string; versionId: string; label: string }
 export type ReviewSeverity = 'high' | 'medium' | 'low'
 export interface ReviewRole { id: string; name: string; systemPrompt: string; providerId?: string; model?: string; extractionTag: string; extractionOccurrence: 'first' | 'last'; dimensions: string[]; sortOrder: number; createdAt: string; updatedAt: string }
-export interface ReviewProblem { id: string; position: string; severity: ReviewSeverity; issue: string; suggestion: string; adopted: boolean; isManual: boolean; reviewKind?: 'fact' | 'style'; anchor?: string; evidence?: { status: 'source-matched' | 'unverified'; fragmentId?: string; title?: string; sourceUrl?: string; excerpt?: string } }
+export interface ReviewProblem { id: string; position: string; severity: ReviewSeverity; issue: string; suggestion: string; adopted: boolean; isManual: boolean; reviewKind?: 'fact' | 'style' | 'stance' | 'inference'; selection?: 'ordinary' | 'confirm'; anchor?: string; evidence?: { status: 'source-matched' | 'unverified'; fragmentId?: string; title?: string; sourceUrl?: string; excerpt?: string } }
 export interface ReviewOpinion { id: string; taskId: string; roleId?: string; roleName: string; providerId?: string; model?: string; dimensions: string[]; problems: ReviewProblem[]; overallSuggestion: string; rawXml: string; extractionMatched: boolean; createdAt: string }
 export type ReviewTaskStatus = 'running' | 'completed' | 'partial' | 'failed' | 'applied'
 export interface ReviewFailure {
@@ -1255,6 +1284,16 @@ export interface GenerationTask {
 }
 
 /** 本地导出/备份的返回：path 为 null 表示用户取消 */
+export interface ArticleExportInput {
+  articleId: string
+  format: 'markdown' | 'html' | 'handoff'
+  expectedVersionId?: string
+  targetDir?: string
+}
+export interface ArticleExportResult extends LocalFileResult {
+  handoffStatus?: 'draft' | 'approved'
+  pendingCount?: number
+}
 export interface LocalFileResult {
   path: string | null
 }
@@ -1388,7 +1427,7 @@ export interface MoliuApi {
     /** 受控打开系统浏览器：主进程只放行 http/https，渲染层不自建窗口 */
     openExternal(url: string): Promise<boolean>
     /** 导出成品到本地：Markdown 或图片内嵌的单文件 HTML，离线可读 */
-    exportArticle(input: { articleId: string; format: 'markdown' | 'html'; targetDir?: string }): Promise<LocalFileResult>
+    exportArticle(input: ArticleExportInput): Promise<ArticleExportResult>
     exportLayout(input: { layoutId: string; targetDir?: string }): Promise<LocalFileResult>
     /** 默认导出单张 375px 长图；小红书 pages 模式返回独立图文包目录和分页数。 */
     exportLayoutImage(input: { layoutId: string; targetDir?: string; mode?: 'long' | 'pages' }): Promise<LocalFileResult & { pageCount?: number }>
@@ -1447,7 +1486,8 @@ export interface MoliuApi {
   }
   writingSkills: {
     list(): Promise<WritingSkill[]>
-    add(input: { name: string; content: string }): Promise<WritingSkill[]>
+    add(input: Omit<WritingSkill, 'id'>): Promise<WritingSkill[]>
+    setGenre(input: Pick<WritingSkill, 'id' | 'genre' | 'followup'>): Promise<WritingSkill[]>
     remove(id: string): Promise<WritingSkill[]>
   }
   prompts: {
@@ -1472,6 +1512,9 @@ export interface MoliuApi {
     listPlatformAccounts(profileId: string): Promise<AccountPlatformBinding[]>
     addPlatformAccount(input: AddAccountPlatformInput): Promise<AccountPlatformBinding>
     removePlatformAccount(id: string): Promise<void>
+    preferences(accountId: string): Promise<import('./editing-preferences.js').EditingPreference[]>
+    savePreference(input: import('./editing-preferences.js').PreferenceInput): Promise<import('./editing-preferences.js').EditingPreference[]>
+    togglePreference(input: import('./editing-preferences.js').PreferenceSwitch): Promise<import('./editing-preferences.js').EditingPreference[]>
     listMemories(profileId: string): Promise<AccountMemory[]>
     addMemory(input: AddAccountMemoryInput): Promise<AddAccountMemoryResult>
     removeMemory(id: string): Promise<void>
@@ -1518,7 +1561,7 @@ export interface MoliuApi {
   }
   materials: {
     document(id: string): Promise<{ versionId: string; content: string } | null>
-    previewContext(input: { ids: string[]; query: string; providerId?: string; model?: string; baseText?: string }): Promise<MaterialContext>
+    previewContext(input: { purposes?: Purposes; ids: string[]; query: string; providerId?: string; model?: string; baseText?: string }): Promise<MaterialContext>
     list(): Promise<Material[]>
     search(input: MaterialSearchInput): Promise<MaterialSearchResult>
     addSearchResult(input: AddSearchMaterialInput): Promise<{ material: Material; created: boolean }>
@@ -1549,6 +1592,9 @@ export interface MoliuApi {
     onStream(callback: (event: StreamEvent) => void): () => void
   }
   articles: {
+    analysePlan(input: PlanRequest): Promise<EditorialPlan>
+    quality(articleId: string): Promise<QualityRecord[]>
+    rate(input: QualityRecord): Promise<QualityRecord[]>
     list(): Promise<Article[]>
     listSummaries(query?: ArticleListQuery): Promise<ArticleListResult>
     getSummary(id: string): Promise<ArticleSummary | null>
@@ -1568,7 +1614,7 @@ export interface MoliuApi {
     retryRequest(requestId: string): Promise<GenerateArticlesResult>
     continueResult(requestId: string, index: number): Promise<GenerateArticlesResult>
     recoverResult(requestId: string, index: number, markdown: string): Promise<Article>
-    adoptCandidate(input: { articleId: string; candidateId: string; expectedVersionId: string; expectedCandidateVersionId: string }): Promise<Article>
+    adoptCandidate(input: { articleId: string; candidateId: string; expectedVersionId: string; expectedCandidateVersionId: string; allowMissingKeep?: boolean }): Promise<Article>
     save(input: SaveArticleInput): Promise<Article>
     restore(input: RestoreArticleVersionInput): Promise<Article>
     /** §7.4：历史版本除了比较与恢复，还要能被命名，否则几十版之后只能靠版本号认 */
@@ -1699,4 +1745,4 @@ export const DEFAULT_TOPIC_SCHEMA_FIELD_NAMES = [
   '备注'
 ] as const
 
-export interface WritingSkill { id: string; name: string; content: string }
+export interface WritingSkill { followup?: string; id: string; name: string; content: string; genre?: import('./writing-genres.js').WritingGenre }
