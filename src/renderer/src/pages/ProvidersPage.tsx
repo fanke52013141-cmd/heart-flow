@@ -780,7 +780,7 @@ export function ProvidersPage({
               </div>
             ) : (
               <>
-                <label className={`field full ${errorOf('baseUrl') ? 'has-error' : ''}`}>
+                <label className={`field full provider-url ${errorOf('baseUrl') ? 'has-error' : ''}`}>
                   <span>接口地址</span>
                   <input
                     type="url"
@@ -797,6 +797,12 @@ export function ProvidersPage({
                   />
                   <FieldError message={errorOf('baseUrl')} />
                 </label>
+                {form.baseUrl && <button type="button" className="text-button provider-url-copy" onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(form.baseUrl)
+                    showToast({ type: 'success', message: '已复制接口地址' })
+                  } catch { showToast({ type: 'error', message: '复制失败，请手动复制接口地址' }) }
+                }}>复制接口地址</button>}
                 <label className={`field full ${errorOf('apiKey') ? 'has-error' : ''}`}>
                   <span>访问密钥 {form.id && <em>留空表示不修改</em>}</span>
                   <input

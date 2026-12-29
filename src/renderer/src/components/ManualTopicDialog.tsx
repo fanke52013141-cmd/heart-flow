@@ -40,7 +40,11 @@ export function ManualTopicDialog({ open, schema, accounts, relatedHotIds, initi
     const fields = Object.fromEntries(names.map((name) => [name, (values[name] ?? '').trim()]))
     const title = fields[titleField]
     const missing = names.filter(name => required.has(name) && !fields[name])
-    if (missing.length) { setError('请填写' + missing.join('、')); return }
+    if (missing.length) {
+      setError('请填写' + missing.join('、'))
+      document.getElementsByName('manualTopic-' + missing[0])[0]?.focus()
+      return
+    }
     const inputError = topicInputError([title], relatedHotIds.length, accounts.length)
     if (inputError) { setError(inputError); return }
     setBusy(true); setError('')

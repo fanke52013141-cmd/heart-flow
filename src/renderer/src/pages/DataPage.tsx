@@ -131,7 +131,14 @@ export function DataPage({ showToast, restored, onRestored }: {
       </section>
       <aside className="data-sidebar">
         <DiagnosticsPanel />
-        <section className="panel data-storage"><h3>本地存储路径</h3><code>{path || '正在读取…'}</code></section>
+        <section className="panel data-storage"><h3>本地存储路径</h3><code title={path}>{path.split(/[\\/]/).filter(Boolean).pop() || '正在读取…'}</code>
+          <button className="text-button" disabled={!path} onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(path)
+              showToast({ type: 'success', message: '已复制完整路径' })
+            } catch { showToast({ type: 'error', message: '复制失败，请展开查看完整路径' }) }
+          }}>复制路径</button>
+          {path && <details><summary>完整路径</summary><code>{path}</code></details>}</section>
         <section className="panel data-transfer"><h3>备份迁移</h3><small>导出文件不包含模型访问密钥。</small><button className="button secondary" disabled={busy} onClick={() => void portable(false)}><Download size={16} />导出到外部目录</button><button className="button secondary" disabled={busy || needsRestart} onClick={() => void portable(true)}><FolderArchive size={16} />选择外部备份并核对</button></section>
       </aside>
     </div>

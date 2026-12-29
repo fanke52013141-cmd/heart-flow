@@ -798,7 +798,7 @@ export function HotspotsPage({
               )}
             </section>
             <aside className="hotspot-insight-rail">
-              <header><strong>收藏夹</strong>
+              <header><strong>收藏夹 <small>{displayedFavorites.length}</small></strong>
               <div className="segmented" role="group" aria-label="收藏夹视图">
                 <button aria-pressed={!showArchived} className={!showArchived ? 'active' : ''} onClick={() => setShowArchived(false)}>待处理</button>
                 <button aria-pressed={showArchived} className={showArchived ? 'active' : ''} onClick={() => setShowArchived(true)}>已归档</button>
@@ -812,12 +812,15 @@ export function HotspotsPage({
                       <span className="source-mark" data-unavailable={results[item.source]?.status === 'error'} title={item.sourceTitle}><SourcePlatformIcon source={{ id: item.source, displayName: item.sourceTitle }} /></span>
                       <strong>{item.title}</strong>
                     </button>
-                    <div className="hotspot-saved-actions">
+                    <details className="saved-options">
+                      <summary aria-label={item.title + '的更多操作'}>•••</summary>
+                      <div className="hotspot-saved-actions">
                       <button className="icon-button" aria-label={showArchived ? '恢复收藏' : '归档收藏'} title={showArchived ? '恢复收藏' : '归档收藏'} onClick={() => void setFavoriteArchived(favorite, !showArchived)}>
                         {showArchived ? <RotateCcw size={16} /> : <Archive size={16} />}
                       </button>
                       <button className="icon-button danger" aria-label="删除收藏" title="删除收藏" onClick={() => void removeFavorite(favorite)}><Trash2 size={16} /></button>
-                    </div>
+                      </div>
+                    </details>
                   </article>
                 })}
                 {!displayedFavorites.length && <div className="hotspot-mini-empty">{showArchived ? '暂无归档' : '暂无待处理收藏'}</div>}

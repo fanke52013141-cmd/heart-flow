@@ -70,11 +70,15 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
   const [activeAction, setActiveAction] = useState<'build' | 'export' | 'push'>()
   const [buildError, setBuildError] = useState('')
   const [articleLookup, setArticleLookup] = useState<'loading' | 'missing' | 'idle'>('idle')
+  const [builderCollapsed, setBuilderCollapsed] = useState(false)
   const previewHeading = useRef<HTMLHeadingElement>(null)
   const builderHeading = useRef<HTMLHeadingElement>(null)
   const hintId = useId()
   useEffect(() => {
-    if (focusCardBuilder && !hidden) builderHeading.current?.focus({ preventScroll: true })
+    if (focusCardBuilder && !hidden) {
+      setBuilderCollapsed(false)
+      builderHeading.current?.focus({ preventScroll: true })
+    }
   }, [focusCardBuilder, focusArticleId, hidden])
   const api = window.moliu.publishCards
   const { confirm, ConfirmPortal } = useConfirm()
@@ -163,7 +167,10 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
       if (!value) return
       setGroup(value)
       setDirty(!value.updatedAt && (value.pages.length > 0 || Boolean(value.title)))
-      if (building) requestAnimationFrame(() => previewHeading.current?.focus())
+      if (building) {
+        setBuilderCollapsed(true)
+        requestAnimationFrame(() => previewHeading.current?.focus())
+      }
     }, building ? 'build' : undefined)
   }
 
@@ -379,16 +386,20 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
       <button className="button secondary" disabled={busy || !importText.trim()} onClick={() => void replace(() => api.previewImport(importText))}>预览导入</button>
     </div>}
     <section className="card-workspace-disclosure card-article-builder" aria-label="从文章制作多页图文">
-      <div className="card-article-builder-intro"><h2 ref={builderHeading} tabIndex={-1}>从文章制作多页图文</h2><p>不修改原文，也不自动发布。</p></div>
+      <div className="card-article-builder-intro"><h2 ref={builderHeading} tabIndex={-1}>从文章制作多页图文</h2>
+        <button type="button" className="text-button" aria-expanded={!builderCollapsed}
+          onClick={() => setBuilderCollapsed(value => !value)}>{builderCollapsed ? '展开制作设置' : '收起制作设置'}</button>
+      </div>
+      <div hidden={builderCollapsed}>
       <div className="card-article-layout">
         <div className="field card-workspace-source"><span>1. 来源文章</span><ArticlePicker value={articleId} disabled={busy} onChange={value => { setArticle(value === articleId ? article : null); setArticleId(value); setBuildError('') }} /></div>
         <fieldset className="card-article-choices">
           <legend>2. 选择制作方式</legend>
           <div className="card-article-modes" role="radiogroup" aria-label="制作方式">
           {([
-            ['original', '原文分页', '按正文顺序分页，不调用 AI；正文图片保留文字占位。'],
-            ['summary', 'AI 提炼要点', '按指定角度改写，适合短图文；不会自动配图。'],
-            ['images', '已有配图', '以已采用的封面和正文图片制作，不重新生图。']
+            ['original', '原文分页', '保留原文，图片显示为占位文字'],
+            ['summary', 'AI 提炼要点', '按指定角度改写，不配图'],
+            ['images', '已有配图', '使用已采用的封面和插图']
           ] as const).map(([value, title, desc]) => (
             <label key={value} className="card-article-mode">
               <input type="radio" name="card-article-mode" value={value} checked={articleMode === value} disabled={busy} onChange={() => { setArticleMode(value); setBuildError('') }} />
@@ -416,6 +427,7 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
         <button className="button primary" aria-describedby={hintId} disabled={busy || !canMake} onClick={() => void createFromArticle(article)}>制作图文</button>
       </footer>
       {buildError && <p className="card-article-error" role="alert">{buildError}</p>}
+      </div>
     </section>
     {sourceStale && <section className="card-article-stale" aria-label="来源版本提醒">
       <div role="status"><strong>来源文章已更新或不可用。</strong><p>旧组可以编辑、导出，但不能作为当前版本推送。重新制作将使用上方选择的方式。</p></div>
@@ -430,6 +442,11 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
     <section className="xiaohongshu-gallery" aria-label={isXiaohongshu ? '小红书图片预览' : '小绿书图片预览'}>
       <header className="xiaohongshu-gallery-head">
         <h2 ref={previewHeading} tabIndex={-1}>{isXiaohongshu ? '笔记图片' : '小绿书预览'} {previewPages.length > 0 && <small>{previewPages.length} 张</small>}</h2>
+        {!group.forms[platform].title.trim() && <button className="text-button" type="button" onClick={event => {
+          const input = event.currentTarget.closest('.card-workspace')?.querySelector<HTMLInputElement>('.card-delivery-fields input')
+          input?.scrollIntoView({ block: 'center' })
+          input?.focus()
+        }}>去填标题</button>}
         <button type="button" className="button secondary compact" aria-expanded={editingCards}
           onClick={() => setEditingCards(value => !value)}>{editingCards ? '收起卡片编辑' : '编辑卡片'}</button>
       </header>
@@ -448,7 +465,7 @@ function CardWorkspace({ focusArticleId, focusCardBuilder, showToast, platform, 
       </ol> : <div className="xiaohongshu-gallery-empty">
         <p>{group.pages.length ? '请在发布设置中选择要交付的图片。' : '暂无图文卡片'}</p>
         {!group.pages.length && <button type="button" className="button secondary compact"
-          onClick={() => builderHeading.current?.focus()}>返回制作区</button>}
+          onClick={() => { setBuilderCollapsed(false); builderHeading.current?.focus() }}>返回制作区</button>}
       </div>}
     </section>
     {editingCards && <>

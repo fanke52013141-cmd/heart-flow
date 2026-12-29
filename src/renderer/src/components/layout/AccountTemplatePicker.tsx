@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import type { AccountLayoutTemplate, AccountLayoutVersion, LayoutThemeInfo } from '../../../../shared/contracts'
 import { errorMessage } from '../../lib'
 import type { ToastState } from '../Toast'
+import { FlowPreviewFrame } from './FlowPreviewFrame'
+import { layoutPreviewDocument } from './preview-document'
 import { LayoutTemplatePicker, matchesTemplate, type TemplateSettings } from './LayoutTemplatePicker'
 
 /** 只读取已启用的版式及可用模板；不加载、修改或公开设计工作台的编辑草稿。 */
@@ -15,6 +17,19 @@ export function AccountTemplatePicker({ accountId, showToast, onDirtyChange }: {
   const [templates, setTemplates] = useState<AccountLayoutTemplate[]>([])
   const [selection, setSelection] = useState<TemplateSettings & { savedId?: string }>()
   const [error, setError] = useState('')
+  const [preview, setPreview] = useState('')
+  const [previewError, setPreviewError] = useState('')
+  useEffect(() => {
+    if (!selection) return
+    let current = true
+    setPreview('')
+    setPreviewError('')
+    const { themeId, styleConfig, customCss } = selection
+    void window.moliu.layouts.previewSample({ platform: 'wechat', themeId, styleConfig, customCss })
+      .then(result => { if (current) setPreview(layoutPreviewDocument(result.html)) })
+      .catch(reason => { if (current) setPreviewError(errorMessage(reason)) })
+    return () => { current = false }
+  }, [selection])
   const [busy, setBusy] = useState(false)
   const [request, setRequest] = useState(0)
   const dirty = Boolean(selection && !matchesTemplate(active ?? { themeId: 'editorial', styleConfig: {} }, selection))
@@ -58,11 +73,15 @@ export function AccountTemplatePicker({ accountId, showToast, onDirtyChange }: {
     <button className="button secondary" onClick={() => setRequest(x => x + 1)}>重新读取</button></section>
   if (!selection) return <section className="panel"><p role="status">正在读取模板…</p></section>
   return <section className="panel account-template-picker">
+    <p className="micro-copy" role="status">当前生效 · {templates.find(item => active && matchesTemplate(item, active))?.name ?? themes.find(item => item.id === (active?.themeId ?? 'editorial'))?.name}
+      {dirty && ' · 所选模板尚未生效'}</p>
     <label className="field"><span>默认公众号模板</span>
       <LayoutTemplatePicker label="默认公众号模板" themes={themes} active={active} saved={templates} current={selection}
         savedId={selection.savedId} onChange={setSelection} disabled={busy} />
     </label>
     <button type="button" className="button primary" disabled={busy || Boolean(active && matchesTemplate(active, selection))}
       onClick={() => void save()}>{busy ? '正在保存…' : '设为默认模板'}</button>
+    {preview ? <FlowPreviewFrame className="account-template-preview" title="所选模板样稿" srcDoc={preview} />
+      : <p role="status">{previewError || '正在更新样稿…'}</p>}
   </section>
 }

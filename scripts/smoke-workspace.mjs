@@ -66,7 +66,9 @@ try {
   await window.getByRole('button', { name: '文章排版', exact: true }).click()
   await window.getByRole('button', { name: '文章', exact: true }).getByText(NOTE).waitFor()
   await window.getByRole('button', { name: '创作台' }).first().click()
-  await window.getByText('继续上次作品').waitFor()
+  const resumed = window.locator('.home-board-list article').filter({ hasText: NOTE })
+  await resumed.getByRole('button', { name: '继续写作' }).waitFor()
+  if (await window.locator('.home-resume').count()) throw new Error('仅有一篇作品时不应重复展示')
   await window.getByText(NOTE).first().waitFor()
   await capture(window, { path: resolve(artifactDir, 'home-resume.png'), animations: 'disabled', timeout: 90_000 })
 

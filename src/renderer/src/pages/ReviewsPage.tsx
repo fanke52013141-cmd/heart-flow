@@ -366,7 +366,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
           </label>
           <details className="editorial-input-summary">
             <summary>专业编辑 · 选择要添加的角色</summary>
-            <p className="micro-copy">按需添加，添加后仍需勾选。每多勾选一名角色都会增加评审用量。</p>
+            <p className="micro-copy">勾选的角色越多，模型用量越高。</p>
             {editorRoles.map(([name, prompt], index) => {
               const title = '专业编辑·' + name
               const exists = roles.some(role => role.name === title)
@@ -404,7 +404,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
             onClick={() => onNavigate('reviews', { articleId: origin.articleId, compareCandidateId: articleId })}>回原文对比</button>
         </div>}
         {selectedArticle && !origin && articleTasks.length > 0 && <div className="review-direct-preview">
-          <span>原文 V{selectedArticle.versionCount} · 勾选只影响改稿，不会直接修改正文。</span>
+          <span>原文 V{selectedArticle.versionCount}</span>
           <button className="button secondary compact" disabled={stream.active || needsSavedVersion}
             onClick={() => onNavigate('publishing', { articleId: selectedArticle.id })}>无需改，预览发布</button>
         </div>}
@@ -479,7 +479,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
                   disabled={!editable || blocked || !selectedCount || task.status === 'running'}
                   title={historical ? '旧意见仅供参考，请对当前版本重新评审' : task.status === 'failed' ? '评审失败，请先重跑失败角色'
                     : task.status === 'running' ? '评审进行中，请等待完成' : !selectedCount ? '至少勾选一条意见，或直接手动修改' : undefined}>
-                  <Check size={16} />按所选 {selectedCount} 条改稿
+                  <Check size={16} />AI 按所选 {selectedCount} 条改稿
                 </button>}
               </div>
               {task.opinions.map((opinion) => (
@@ -636,7 +636,16 @@ function RoleDialog({ roles, providers, onClose, onSaved, showToast }: { roles: 
       <footer>
         <span style={{ flex: 1 }} />
         <button className="button secondary" onClick={onClose}>取消</button>
-        <button className="button primary" disabled={saving || !name.trim() || !prompt.trim() || !extractionTag.trim()} onClick={async () => {
+        <button className="button primary" disabled={saving || !name.trim() || !prompt.trim()} onClick={async event => {
+          if (!extractionTag.trim()) {
+            const rules = event.currentTarget.closest('[role="dialog"]')?.querySelector<HTMLDetailsElement>('.role-extraction-rule')
+            if (rules) {
+              rules.open = true
+              rules.querySelector<HTMLInputElement>('input[name="extractionTag"]')?.focus()
+            }
+            showToast({ type: 'error', message: '请填写解析标签名' })
+            return
+          }
           setSaving(true)
           try {
             const target = modelTarget ? decodeModelTarget(modelTarget) : null

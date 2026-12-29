@@ -723,7 +723,7 @@ export function LayoutsPage({ onNavigate, focusArticleId, initialPlatform = 'wec
             ) : selected ? (
               <div className="layout-preview">
                 {platform === 'wechat' && <button className="button ghost compact" onClick={() => setShowLivePreview(true)}>查看实时预览</button>}
-                <details className="layout-preview-info"><summary>排版稿信息 · {selected.title}{selected.platform === 'wechat' && ` · ${layoutIdentityLabel(selected, themes)}`}</summary><header className="layout-preview-head">
+                <details className="layout-preview-info"><summary>已保存排版稿 · {selected.title}{selected.platform === 'wechat' && ` · ${layoutIdentityLabel(selected, themes)}`}</summary><header className="layout-preview-head">
                   <div>
                     <span className={`badge ${selected.platform === 'wechat' ? 'success' : 'neutral'}`}>{platformNames[selected.platform]}</span>
                     <h3>{selected.title}</h3>

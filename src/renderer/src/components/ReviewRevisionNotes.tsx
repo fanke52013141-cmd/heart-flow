@@ -9,6 +9,8 @@ export function ReviewRevisionNotes({ article, taskId, draft, loading, onLocate,
   article: Article; taskId: string; draft: string; loading: boolean
   onLocate(anchor: string): void; onClose(): void
 }): React.JSX.Element {
+  const [collapsed, setCollapsed] = useState(false)
+  const [currentId, setCurrentId] = useState('')
   const [task, setTask] = useState<ReviewTask>()
   const [error, setError] = useState('')
   useEffect(() => {
@@ -29,23 +31,24 @@ export function ReviewRevisionNotes({ article, taskId, draft, loading, onLocate,
   return <section className="review-revision-notes" aria-label="对照评审意见">
     <header>
       <h4 className="article-rail-title rail-h">对照评审意见</h4>
+      <button type="button" className="text-button" aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>{collapsed ? '展开意见' : '收起意见'}</button>
       <button type="button" className="icon-button" aria-label="关闭评审意见，返回改稿工具" onClick={onClose}><X size={16}/></button>
     </header>
-    {error ? <p className="inline-alert" role="alert">{error}</p> : !task ? <p role="status">读取意见中…</p> : <>
+    {!collapsed && (error ? <p className="inline-alert" role="alert">{error}</p> : !task ? <p role="status">读取意见中…</p> : <>
       <p className="micro-copy">评审 V{task.articleVersionNumber} · {selected.length ? '已选' : '全部'} {visible.length} 条</p>
       {stale && <p role="status" className="inline-alert">正文已更新到 V{article.versionCount}，旧版意见仅供参考。</p>}
       {visible.length ? visible.map(problem => {
         const location = reviewAnchorLocation(problem.anchor, article.rawMarkdown, draft, stale)
-        return <section key={problem.id} className="review-note">
+        return <section key={problem.id} className="review-note" data-current={currentId === problem.id} tabIndex={-1}>
           <small>{problem.position || '全文'} · {{ high: '高', medium: '中', low: '低' }[problem.severity]}严重度</small>
           <strong>{problem.issue}</strong>
           {problem.anchor && <blockquote>{problem.anchor}</blockquote>}
           <p>{problem.suggestion}</p>
           {problem.reviewKind === 'fact' && <small>{problem.evidence?.status === 'source-matched' ? '请核查素材依据' : '事实待核查'}</small>}
           {location.reason ? <small>{location.reason}</small> :
-            <button className="text-button" disabled={loading} onClick={() => onLocate(problem.anchor!)}>定位原文</button>}
+            <button className="text-button" disabled={loading} onClick={() => { setCurrentId(problem.id); onLocate(problem.anchor!) }}>定位原文</button>}
         </section>
       }) : <p className="micro-copy">未列出具体问题，可直接手动编辑正文。</p>}
-    </>}
+    </>)}
   </section>
 }

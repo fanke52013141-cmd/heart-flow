@@ -242,7 +242,7 @@ export function Select({
         type="button"
         className={`select-trigger ${open ? 'open' : ''} ${disabled ? 'disabled' : ''}`}
         disabled={disabled}
-        title={detailed && selected ? [selected.label, selected.hint].filter(Boolean).join(' · ') : undefined}
+        title={selected ? [selected.label, detailed && selected.hint].filter(Boolean).join(' · ') : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}

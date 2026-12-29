@@ -15,7 +15,9 @@ export function AccountContext({ id, stage }: { id: string; stage: keyof typeof 
   const { memoryLimit: memories, sampleCharBudget: sampleChars } = ACCOUNT_CONTEXT_LIMITS[stage]
   const samples = profile.styleSamples.some(item => item.enabled && item.excerpt.trim())
   return <details className="micro-copy" style={{ gridColumn: '1 / -1', overflowWrap: 'anywhere' }}>
-    <summary>核对定位 · {profile.name} · {profile.redlines.length} 条红线 · {Math.min(memories, profile.memories.length)} 条经验
+    <summary>核对定位 · {profile.name}
+      {profile.redlines.length > 0 && <> · {profile.redlines.length} 条红线</>}
+      {profile.memories.length > 0 && <> · {Math.min(memories, profile.memories.length)} 条经验</>}
       {samples && sampleChars > 0 && <> · 样文最多 {sampleChars} 字</>}
     </summary>
     {profile.fields.filter(field => field.value.trim()).map(field => <p key={field.id}>{field.name}：{field.value}</p>)}

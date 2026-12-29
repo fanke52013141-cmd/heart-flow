@@ -41,7 +41,7 @@
 .account-detail .editor-title h1 { overflow-wrap: anywhere; }
 .account-detail .account-editor-page .account-context { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 16px; }
 @media (max-width: 1024px) {
-  .account-list-page .account-workspace { grid-template-columns: minmax(0, 1fr); overflow-y: auto; }
+  .account-list-page .account-workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: max-content max-content; overflow-y: auto; }
   .account-directory { max-height: 240px; }
   .account-detail { overflow: visible; }
 }
@@ -176,3 +176,8 @@
 @container (max-width: 490px) {
   .account-layout-preview-options { grid-template-columns: minmax(0, 1fr); }
 }
+
+.account-detail .generated-field textarea[readonly] { height: auto; max-height: none; field-sizing: content; }
+.sample-editor > summary { cursor: pointer; color: var(--primary); padding-block: var(--space-sm); }
+.account-template-picker > p { flex-basis: 100%; margin: 0; }
+.account-template-preview { width: 100%; height: clamp(260px, 44vh, 480px); border: 1px solid var(--border); border-radius: 8px; }

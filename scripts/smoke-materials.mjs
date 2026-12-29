@@ -72,6 +72,7 @@ try {
   })
   await window.reload({ waitUntil: 'domcontentloaded' })
   await window.getByRole('button', { name: '素材库', exact: true }).click()
+  await window.locator('.material-external summary').click()
   await window.getByText('全网搜索服务尚未配置').waitFor()
   await window.getByRole('button', { name: '去配置密钥' }).waitFor()
   await window.setViewportSize({ width: 1280, height: 1024 })

@@ -968,7 +968,6 @@ function AccountRedlinesPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="红线规则">
-      <p className="micro-copy">为本账号添加必须做、禁止做或合规规则。使用该账号创作时，规则随账号定位发送给模型，供生成和评审核对。</p>
       <div className="dimension-add-row">
         <label className="field">
           <span>类型</span>
@@ -997,7 +996,7 @@ function AccountRedlinesPanel({ account, onChanged, showToast }: {
               {kindLabel(redline.kind)}
             </span>
             <span className="dimension-item-main">{redline.content}</span>
-            <button className="icon-button danger" title="删除" aria-label="删除红线" onClick={() => void remove(redline.id)}>
+            <button className="icon-button danger" title={`删除红线：${redline.content}`} aria-label="删除红线" onClick={() => void remove(redline.id)}>
               <Trash2 size={16} />
             </button>
           </div>
@@ -1050,7 +1049,7 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="平台账号">
-      <p className="micro-copy">选择「公众号 AppID」可限定推送和发表目标。绑定后，只能发往此账号列出的 AppID。</p>
+      <p className="micro-copy">绑定「公众号 AppID」后仅可向绑定目标发布。</p>
       <div className="dimension-add-row">
         <label className="field">
           <span>平台</span>
@@ -1065,7 +1064,7 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
             maxLength={100}
             onChange={(event) => setHandle(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && handle.trim()) void add() }}
-            placeholder={platform === '公众号 AppID' ? '填写发布管理中已验证的 AppID' : '例：心流实验室'}
+            placeholder={platform === '公众号 AppID' ? '例如 wx1234567890abcdef' : '例：心流实验室'}
           />
         </label>
         <label className="field dimension-add-main">
@@ -1153,7 +1152,6 @@ function AccountMemoriesPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="账号记忆">
-      <p className="micro-copy">账号经验以日期、来源、经验和可选行动建议随账号定位发送，供选题、框架和写作等环节参考。</p>
       <PreferenceManager key={account.id} accountId={account.id} />
       <div className="dimension-add-column">
         <div className="dimension-add-row">
@@ -1335,7 +1333,7 @@ function AccountStyleSamplesPanel({ account, onChanged, showToast }: {
       <div className="section-heading">
         <div>
           <h3>标杆样文库</h3>
-          <p className="micro-copy">启用后，部分摘录随账号定位用于框架、起稿和全文改稿，供模型参考语气和节奏。样文中的事实不作为素材。</p>
+          <p className="micro-copy">样文仅供参考语气和节奏，不作事实依据。</p>
         </div>
         <span className={`badge ${overBudget ? 'warning' : 'neutral'}`}>
           已启用 {enabledSamples.length} 篇 · {enabledChars} / {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字
@@ -1346,7 +1344,9 @@ function AccountStyleSamplesPanel({ account, onChanged, showToast }: {
           当前启用的摘录超过 {DEFAULT_STYLE_SAMPLE_CHAR_BUDGET} 字。各创作环节会按自己的字数上限读取，超出部分会省略。
         </p>
       )}
-      <div className="dimension-add-column">
+      <details className="sample-editor" open={Boolean(editingId) || !account.styleSamples.length}>
+        <summary>{editingId ? '编辑样文' : '添加样文'}</summary>
+        <div className="dimension-add-column">
         {articles.length > 0 && !editingId && (
           <div className="dimension-add-row sample-import-row">
             <label className="field dimension-add-main">
@@ -1415,6 +1415,7 @@ function AccountStyleSamplesPanel({ account, onChanged, showToast }: {
           </div>
         </div>
       </div>
+      </details>
       <div className="dimension-list">
         {account.styleSamples.map((sample) => (
           <div key={sample.id} className={`dimension-item sample-item ${sample.enabled ? '' : 'sample-disabled'}`}>

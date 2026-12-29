@@ -309,3 +309,7 @@
 .card-import-tools { align-items: end; gap: var(--space-sm) var(--space-md); margin-block: var(--space-md); }
 .card-import-tools .field { flex: 1 1 190px; min-width: 0; }
 .card-import-tools input[type="file"] { max-width: 100%; }
+
+.card-article-builder-intro { display: flex; justify-content: space-between; align-items: center; gap: var(--space-sm); flex-wrap: wrap; }
+.card-article-builder-intro + div:not([hidden]) { margin-top: var(--space-md); }
+.card-delivery-fields input { scroll-margin-block: 100px; }

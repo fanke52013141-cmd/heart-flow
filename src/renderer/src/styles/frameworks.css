@@ -98,3 +98,7 @@
 .framework-card footer .framework-next-step:hover:not(:disabled) { background: var(--primary); border-color: var(--primary); color: var(--text-on-dark); }
 /* 模板/编辑弹窗对齐 800px 标准与纸面 */
 .framework-template-dialog h2, .framework-editor-dialog h2 { font-family: var(--font-brand); font-size: 18px; font-weight: 600; line-height: 26px; }
+
+.framework-template-sections .icon-button.danger { border-left: 1px solid var(--border); }
+.framework-template-sections + button { margin-block: var(--space-md); }
+.framework-wall { scroll-margin-top: var(--space-base); }

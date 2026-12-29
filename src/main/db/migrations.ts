@@ -225,6 +225,27 @@ export const MIGRATIONS: MigrationStep[] = [
         data_json TEXT NOT NULL
       )`)
     }
+  },
+  {
+    version: 14,
+    description: '兼容早期评审表的任务状态约束',
+    foreignKeysOff: true,
+    up(db) {
+      const schema = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='review_tasks'").get()?.sql
+      if (typeof schema !== 'string' || !/CHECK\s*\(\s*status\s+IN/i.test(schema) ||
+          ['running', 'partial', 'failed'].every(status => schema.includes("'" + status + "'"))) return
+
+      // 保留旧库字段顺序、版本关联及索引。迁移执行器在提交前校验所有外键。
+      const indexes = db.prepare("SELECT sql FROM sqlite_master WHERE tbl_name='review_tasks' AND type IN ('index','trigger') AND sql IS NOT NULL").all()
+      const updated = schema.replace(/CHECK\s*\(\s*status\s+IN\s*\([^)]+\)\s*\)/i,
+        "CHECK(status IN ('running','completed','partial','failed','applied'))")
+      if (updated === schema) throw new Error('无法识别旧版评审状态约束')
+      db.exec(updated.replace(/review_tasks/i, 'review_tasks_v14'))
+      db.exec(`INSERT INTO review_tasks_v14 SELECT * FROM review_tasks;
+        DROP TABLE review_tasks;
+        ALTER TABLE review_tasks_v14 RENAME TO review_tasks;`)
+      for (const index of indexes) db.exec(String(index.sql))
+    }
   }
 ]
 

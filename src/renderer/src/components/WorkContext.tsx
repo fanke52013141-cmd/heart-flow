@@ -70,7 +70,7 @@ export function TaskCenterDialog({ open, onClose, onNavigate }: { open: boolean;
 
   return (
     <ModalBase open={open} onClose={onClose} titleId="task-center-title" scrollBody className="task-center-dialog">
-      <header><div><h2 id="task-center-title"><ListTodo size={17} aria-hidden="true" /> 生成任务</h2><p>查看 AI 生成进度和历史结果。失败时可查看原因，运行中可取消。</p></div><button className="icon-button" aria-label="关闭生成任务" onClick={onClose}><X size={20} /></button></header>
+      <header><div><h2 id="task-center-title"><ListTodo size={17} aria-hidden="true" /> 生成任务</h2></div><button className="icon-button" aria-label="关闭生成任务" onClick={onClose}><X size={20} /></button></header>
       {error && <p className="inline-alert" role="alert">{error}</p>}
       {tasks.length ? (
         <ul className="task-list">
@@ -138,7 +138,7 @@ export function TaskCenterDialog({ open, onClose, onNavigate }: { open: boolean;
           })}
         </ul>
       ) : <EmptyState icon={CircleDashed} title="还没有生成任务" description="生成选题、框架或文章后，这里会留下每次运行的结果。" />}
-      <footer><span className="micro-copy">显示最近 40 条生成记录。</span><button className="button secondary compact" onClick={onClose}>关闭</button></footer>
+      <footer><span className="micro-copy">最近 40 条</span><button className="button secondary compact" onClick={onClose}>关闭</button></footer>
     </ModalBase>
   )
 }

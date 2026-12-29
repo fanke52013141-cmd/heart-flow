@@ -43,6 +43,7 @@ export function FrameworksPage({
   const { confirm, ConfirmPortal } = useConfirm()
   const stream = useGenerationStream('frameworks')
   const [templates, setTemplates] = useState<FrameworkTemplate[]>([])
+  const resultsRef = useRef<HTMLElement>(null)
   const [frameworks, setFrameworks] = useState<Framework[]>([])
   const [topics, setTopics] = useState<Topic[]>([])
   const [materials, setMaterials] = useState<Material[]>([])
@@ -146,6 +147,13 @@ export function FrameworksPage({
         providerId: target.providerId, model: target.modelId, count, research, useSkill, verifySkill: useSkill && verifySkill
       }), { onCandidateComplete: () => { void refresh().catch(() => undefined) } })
       await refresh()
+      if (result.frameworks.length) {
+        if (result.frameworks[0].accountId !== currentAccountId) setAccountFilter('all')
+        requestAnimationFrame(() => {
+          resultsRef.current?.scrollTo({ top: 0 })
+          resultsRef.current?.scrollIntoView({ block: 'nearest' })
+        })
+      }
       setLastFailed(result.failed)
       setLastResearch(result.research)
       setLastSkillTrace(result.skillTrace)
@@ -249,7 +257,7 @@ export function FrameworksPage({
       </details>
     </section>
 
-    <section className="framework-wall">
+    <section ref={resultsRef} className="framework-wall">
       {stream.active && <StreamingPreview progress={stream.progress} content={stream.content} label="正在生成框架…" />}
       {lastResearch && (
         <p className={`inline-alert ${lastResearch.status === 'used' ? 'success' : ''}`} role="status">
@@ -363,7 +371,11 @@ function ManualFrameworkDialog({ templates, initialTemplateId, initialTopic, sou
   const cleaned = sections.map((item) => item.trim()).filter(Boolean)
   const valid = Boolean(topic.trim()) && topic.trim().length <= 120 && cleaned.length === sections.length && cleaned.length > 0 && new Set(cleaned).size === cleaned.length
   async function save(): Promise<void> { setSaving(true); try { await onCreate(topic, cleaned, templateId) } finally { setSaving(false) } }
-  return <ModalBase open onClose={onClose} titleId="framework-manual-title" scrollBody className="framework-template-dialog"><header><div><h2 id="framework-manual-title">手动新建框架</h2>{sourceLabel && <p className="micro-copy">{sourceLabel}</p>}</div><button className="icon-button" aria-label="关闭" onClick={onClose}><X size={20} /></button></header><label className="field"><span>框架主题（会作为标题显示）</span><input name="manualFrameworkTopic" autoComplete="off" value={topic} maxLength={120} onChange={(event) => setTopic(event.target.value)} placeholder="例如：职场人必看的5个效率习惯…" />{topic.trim().length > 120 && <small className="inline-alert" role="alert">关联主题较长，请将框架标题缩短至 120 字以内。</small>}</label><label className="field"><span>起始模板</span><Select value={templateId} onChange={applyTemplate} placeholder="选择模板" options={templates.map((template) => ({ value: template.id, label: template.name, hint: template.isDefault ? '默认' : undefined }))} ariaLabel="起始模板" /></label><div className="framework-template-sections">{sections.map((section, index) => <div key={index}><strong>{index + 1}</strong><input aria-label={`第 ${index + 1} 章名称`} name="sectionName" autoComplete="off" value={section} maxLength={50} onChange={(event) => { const value = event.currentTarget.value; setSections((current) => current.map((item, itemIndex) => itemIndex === index ? value : item)) }} /><button className="icon-button" aria-label={`上移第 ${index + 1} 章`} disabled={index === 0} onClick={() => move(index, -1)}><ChevronUp size={16} /></button><button className="icon-button" aria-label={`下移第 ${index + 1} 章`} disabled={index === sections.length - 1} onClick={() => move(index, 1)}><ChevronDown size={16} /></button><button className="icon-button danger" aria-label={`删除第 ${index + 1} 章`} disabled={sections.length === 1} onClick={() => setSections((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={16} /></button></div>)}</div><button className="button ghost compact" disabled={sections.length >= 20} onClick={() => setSections((current) => [...current, ''])}><Plus size={16} />添加章节</button><footer><span>章节名称必填且不能重复</span><button className="button secondary" onClick={onClose}>取消</button><button className="button primary" disabled={saving || !valid} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <PenLine size={16} />}创建空白框架</button></footer></ModalBase>
+  return <ModalBase open onClose={onClose} titleId="framework-manual-title" scrollBody className="framework-template-dialog"><header><div><h2 id="framework-manual-title">手动新建框架</h2>{sourceLabel && <p className="micro-copy">{sourceLabel}</p>}</div><button className="icon-button" aria-label="关闭" onClick={onClose}><X size={20} /></button></header><label className="field"><span>框架主题（会作为标题显示）</span><input name="manualFrameworkTopic" autoComplete="off" value={topic} maxLength={120} onChange={(event) => setTopic(event.target.value)} placeholder="例如：职场人必看的5个效率习惯…" />{topic.trim().length > 120 && <small className="inline-alert" role="alert">关联主题较长，请将框架标题缩短至 120 字以内。</small>}</label><label className="field"><span>起始模板</span><Select value={templateId} onChange={applyTemplate} placeholder="选择模板" options={templates.map((template) => ({ value: template.id, label: template.name, hint: template.isDefault ? '默认' : undefined }))} ariaLabel="起始模板" /></label><div className="framework-template-sections">{sections.map((section, index) => <div key={index}><strong>{index + 1}</strong><input aria-label={`第 ${index + 1} 章名称`} name="sectionName" autoComplete="off" value={section} maxLength={50} onChange={(event) => { const value = event.currentTarget.value; setSections((current) => current.map((item, itemIndex) => itemIndex === index ? value : item)) }} /><button className="icon-button" aria-label={`上移第 ${index + 1} 章`} disabled={index === 0} onClick={() => move(index, -1)}><ChevronUp size={16} /></button><button className="icon-button" aria-label={`下移第 ${index + 1} 章`} disabled={index === sections.length - 1} onClick={() => move(index, 1)}><ChevronDown size={16} /></button><button className="icon-button danger" aria-label={`删除第 ${index + 1} 章`} disabled={sections.length === 1} onClick={() => setSections((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={16} /></button></div>)}</div><button className="button ghost compact" disabled={sections.length >= 20} onClick={event => {
+      const list = event.currentTarget.previousElementSibling
+      setSections(current => [...current, ''])
+      requestAnimationFrame(() => list?.querySelector<HTMLInputElement>('div:last-child input[name="sectionName"]')?.focus())
+    }}><Plus size={16} />添加章节</button><footer><span>章节名称必填且不能重复</span><button className="button secondary" onClick={onClose}>取消</button><button className="button primary" disabled={saving || !valid} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <PenLine size={16} />}创建空白框架</button></footer></ModalBase>
 }
 
 function TemplateDialog({ template, templates, onClose, onSaved, showToast }: { template?: FrameworkTemplate; templates: FrameworkTemplate[]; onClose(): void; onSaved(): Promise<void>; showToast(toast: ToastState): void }): React.JSX.Element {
@@ -385,7 +397,11 @@ function TemplateDialog({ template, templates, onClose, onSaved, showToast }: { 
           } catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
         }}>恢复默认章节</button>
       </p>
-    )}<div className="framework-template-sections">{sections.map((section, index) => <div key={index}><strong>{index + 1}</strong><input aria-label={`第 ${index + 1} 章名称`} name="sectionName" autoComplete="off" value={section} maxLength={50} onChange={(event) => { const value = event.currentTarget.value; setSections((current) => current.map((item, itemIndex) => itemIndex === index ? value : item)) }} /><button className="icon-button" aria-label={`上移第 ${index + 1} 章`} disabled={index === 0} onClick={() => move(index, -1)}><ChevronUp size={16} /></button><button className="icon-button" aria-label={`下移第 ${index + 1} 章`} disabled={index === sections.length - 1} onClick={() => move(index, 1)}><ChevronDown size={16} /></button><button className="icon-button danger" aria-label={`删除第 ${index + 1} 章`} disabled={sections.length === 1} onClick={() => setSections((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={16} /></button></div>)}</div><button className="button ghost compact" disabled={sections.length >= 20} onClick={() => setSections((current) => [...current, ''])}><Plus size={16} />添加章节</button><footer><label><input type="checkbox" name="isDefault" autoComplete="off" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} />设为默认模板</label><span /><button className="button secondary" onClick={onClose}>取消</button><button className="button primary" disabled={saving || !name.trim() || !sections.some((section) => section.trim())} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}保存模板</button></footer></ModalBase>
+    )}<div className="framework-template-sections">{sections.map((section, index) => <div key={index}><strong>{index + 1}</strong><input aria-label={`第 ${index + 1} 章名称`} name="sectionName" autoComplete="off" value={section} maxLength={50} onChange={(event) => { const value = event.currentTarget.value; setSections((current) => current.map((item, itemIndex) => itemIndex === index ? value : item)) }} /><button className="icon-button" aria-label={`上移第 ${index + 1} 章`} disabled={index === 0} onClick={() => move(index, -1)}><ChevronUp size={16} /></button><button className="icon-button" aria-label={`下移第 ${index + 1} 章`} disabled={index === sections.length - 1} onClick={() => move(index, 1)}><ChevronDown size={16} /></button><button className="icon-button danger" aria-label={`删除第 ${index + 1} 章`} disabled={sections.length === 1} onClick={() => setSections((current) => current.filter((_, itemIndex) => itemIndex !== index))}><Trash2 size={16} /></button></div>)}</div><button className="button ghost compact" disabled={sections.length >= 20} onClick={event => {
+      const list = event.currentTarget.previousElementSibling
+      setSections(current => [...current, ''])
+      requestAnimationFrame(() => list?.querySelector<HTMLInputElement>('div:last-child input[name="sectionName"]')?.focus())
+    }}><Plus size={16} />添加章节</button><footer><label><input type="checkbox" name="isDefault" autoComplete="off" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} />设为默认模板</label><span /><button className="button secondary" onClick={onClose}>取消</button><button className="button primary" disabled={saving || !name.trim() || !sections.some((section) => section.trim())} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <Save size={16} />}保存模板</button></footer></ModalBase>
 }
 
 function FrameworkEditor({ framework, onClose, onSaved, showToast }: { framework: Framework; onClose(): void; onSaved(): Promise<void>; showToast(toast: ToastState): void }): React.JSX.Element {

@@ -164,3 +164,8 @@
 .manual-material-dialog { width: min(800px, calc(100vw - 48px)); }
 .manual-material-dialog > header, .manual-material-dialog > footer { padding: var(--space-base) var(--space-xl); }
 .manual-material-dialog .modal-scroll-body > .manual-material-fields { gap: var(--space-md) var(--space-base); }
+
+.material-external summary { cursor: pointer; color: var(--primary); }
+.material-collection-toolbar > div > small { align-self: center; padding-inline: 6px; }
+.material-row-more > summary { cursor: pointer; list-style: none; padding: 6px 8px; }
+.material-row-more[open] { display: flex; align-items: center; }

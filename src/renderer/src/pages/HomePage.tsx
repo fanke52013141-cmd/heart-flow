@@ -90,7 +90,7 @@ export function HomePage({ accounts, providers: _providers, onNavigate, onShowTa
 
   return (
     <div className="page home-page">
-      <PageHeader title="创作台" actions={<button className="button primary" onClick={() => onNavigate('topics')}><PenLine size={16} />开始创作</button>} />
+      <PageHeader title="创作台" />
 
       <div className="home-studio-grid page-workspace">
         <div className="home-studio-main">
@@ -112,7 +112,7 @@ export function HomePage({ accounts, providers: _providers, onNavigate, onShowTa
             </ul>
           </section>}
 
-          {resume && !articleError && <section className="home-resume">
+          {resume && articles.length > 1 && !articleError && <section className="home-resume">
             <header><h3><Layers size={16} />继续上次作品</h3></header>
               <div className="home-resume-card">
                 <div className="home-resume-main">
@@ -131,7 +131,7 @@ export function HomePage({ accounts, providers: _providers, onNavigate, onShowTa
           </section>}
 
           <section className="home-start">
-            <header><h3>快速新建</h3></header>
+            <header><h3>开始创作</h3></header>
             <div className="home-entry-bar" role="group" aria-label="新建内容">
               {entryPoints.map((entry) => {
                 const Icon = entry.icon

@@ -405,7 +405,7 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
         {check?.accountName && check.appId === channel?.appId && <p className="micro-copy">
           创作账号「{check.accountName}」 · 目标公众号 {check.appId || '尚未连接'} · {check.boundAppIds?.length
             ? check.boundAppIds.includes(check.appId) ? '绑定匹配' : '仅允许 ' + check.boundAppIds.join('、')
-            : '未限定目标，可在账号定位的「平台账号」中绑定 AppID'}
+            : '未绑定 AppID'}
         </p>}
         <div className="release-grid">
           <div className="release-info">

@@ -72,7 +72,8 @@ try {
     assert.equal(await field.evaluate(el => el.offsetHeight), 36, label + '应使用标准单行控件高度')
   }
   await menu.getByRole('button', { name: '公众号长文' }).click()
-  await page.getByRole('navigation', { name: '公众号交付步骤' }).waitFor()
+  await page.locator('.publishing-page:visible #publish-preflight').waitFor()
+  await workspace.waitFor({ state: 'hidden' })
   await menu.getByRole('button', { name: '小红书' }).click()
   await gallery.waitFor()
   const columns = page.locator('.card-workspace-columns')

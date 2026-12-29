@@ -730,6 +730,7 @@ input[type="checkbox"], input[type="radio"] {
 
 /* ── 11. Select 组件 ── */
 .select-trigger {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -749,6 +750,13 @@ input[type="checkbox"], input[type="radio"] {
 .select-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* placeholder 承载「请选择」这类必须读懂的信息，不属于装饰性灰，
    因此用 --text-tertiary（4.66:1）而非 --text-soft（2.21:1） */
+.article-picker .select-value,
+.framework-compose-grid .select-value,
+.release-workspace [aria-label="排版稿"] .select-value {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
 .select-value.placeholder { color: var(--text-tertiary); }
 .select-chevron { color: var(--text-tertiary); transition: transform var(--transition-fast); flex-shrink: 0; }
 .select-chevron.open { transform: rotate(180deg); }
@@ -1035,6 +1043,8 @@ input[type="checkbox"], input[type="radio"] {
 
 .article-picker {
   display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .article-picker-pagination {
@@ -1094,3 +1104,6 @@ input[type="checkbox"], input[type="radio"] {
   height: 16px;
   flex: 0 0 auto;
 }
+
+/* 固定工作区尺寸，长文本在输入框内滚动。 */
+textarea { resize: none !important; }

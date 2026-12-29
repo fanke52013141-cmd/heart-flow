@@ -80,3 +80,6 @@ button.prompt-version-tag:hover:not(:disabled) { color: var(--primary); text-dec
 .prompt-main { border-color: var(--border); border-radius: 0 0 var(--workspace-card-radius) var(--workspace-card-radius); background: var(--surface-solid); }
 .prompt-inspector { border: 1px solid var(--border); border-radius: var(--workspace-card-radius); background: var(--surface-solid); }
 .prompt-history-row.current { border-color: var(--border-strong); background: var(--primary-container); color: var(--on-primary-container); }
+
+.prompts-page .prompt-editor[data-history-hidden="true"] { grid-template-columns: minmax(0, 1fr); }
+.prompt-inspector[hidden] { display: none; }

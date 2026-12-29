@@ -123,6 +123,7 @@
 .release-paper > small { display: block; padding: 0 16px 8px; color: #687a8f; }
 .release-frame { display: block; border: 0; width: 100%; background: #fff; }
 .publishing-page.release-workspace .publish-draft > .publish-section-foot {
+  position: static;
   gap: 8px;
   margin: 0 -20px -18px;
   padding: 12px 20px;

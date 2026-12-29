@@ -18,6 +18,28 @@ afterEach(() => {
 })
 
 describe('版本化迁移框架', () => {
+  it('升级旧评审状态约束并保留历史意见、索引和外键', () => {
+    const db = new DatabaseSync(':memory:')
+    try {
+      db.exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY, applied_at TEXT);
+        CREATE TABLE review_tasks(id TEXT PRIMARY KEY, status TEXT CHECK(status IN ('completed','applied')));
+        CREATE INDEX review_status ON review_tasks(status);
+        CREATE TABLE review_opinions(task_id TEXT REFERENCES review_tasks(id) ON DELETE CASCADE, note TEXT);
+        INSERT INTO review_tasks VALUES ('a','completed'), ('b','applied');
+        INSERT INTO review_opinions VALUES ('a','保留这条意见');`)
+      recordVersion(db, 13)
+      applyPendingMigrations(db)
+      expect(db.prepare('SELECT * FROM review_opinions').get()).toMatchObject({ task_id: 'a', note: '保留这条意见' })
+      expect(db.prepare('SELECT COUNT(*) AS n FROM review_tasks INDEXED BY review_status').get()?.n).toBe(2)
+      for (const status of ['running', 'partial', 'failed']) {
+        db.prepare('INSERT INTO review_tasks VALUES (?, ?)').run(status, status)
+      }
+      expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+      db.exec("DELETE FROM review_tasks WHERE id='a'")
+      expect(db.prepare('SELECT * FROM review_opinions').all()).toEqual([])
+    } finally { db.close() }
+  })
+
   it('全新库打开后版本 = baseline，schema_migrations 已建', () => {
     const dir = mkdtempSync(join(tmpdir(), 'moliu-mig-'))
     dirs.push(dir)

@@ -29,6 +29,7 @@ export function PromptsPage({ showToast, focusPromptKey, onReturnToLayouts }: {
   const [note, setNote] = useState('')
   const [versions, setVersions] = useState<PromptVersionInfo[]>([])
   const [busy, setBusy] = useState(false)
+  const [historyHidden, setHistoryHidden] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
   const [providers, setProviders] = useState<ProviderSummary[]>([])
   const [bindingTarget, setBindingTarget] = useState('')
@@ -176,7 +177,7 @@ export function PromptsPage({ showToast, focusPromptKey, onReturnToLayouts }: {
           </div>
         </div>
 
-        <section className="panel provider-editor prompt-editor" aria-live="polite">
+        <section className="panel provider-editor prompt-editor" data-history-hidden={historyHidden} aria-live="polite">
           {selected ? (
             <>
               <div className="editor-heading">
@@ -186,6 +187,7 @@ export function PromptsPage({ showToast, focusPromptKey, onReturnToLayouts }: {
                   </div>
                 </div>
                 <div className="editor-heading-actions">
+                  <button className="text-button" aria-expanded={!historyHidden} onClick={() => setHistoryHidden(!historyHidden)}>{historyHidden ? '展开历史' : '收起历史'}</button>
                   {dirty && <span className="unsaved-dot">未保存</span>}
                   <button className="button secondary" onClick={() => void reset()} disabled={busy || selected.activeVersion === 1 && selected.versionCount === 1}>重置默认</button>
                 </div>
@@ -228,7 +230,7 @@ export function PromptsPage({ showToast, focusPromptKey, onReturnToLayouts }: {
                 </details>
               )}
               </div>
-              <aside className="prompt-inspector">
+              <aside className="prompt-inspector" hidden={historyHidden}>
 
               <div className="panel version-panel">
                 <div className="version-panel-head">
