@@ -4,7 +4,7 @@ import { WRITING_SKILLS_SETTING } from '../repositories/settings-catalog.js'
 import { frameworkIssue, writingOutline } from '../../shared/editorial-context.js'
 import { currentGenerationId } from './task-runner.js'
 import { buildMaterialContext, contextBudget, fitOutput, modelOutputTokens } from './material-context.js'
-import { escapeXml, serializeAccountXml } from '../../shared/domain.js'
+import { ACCOUNT_CONTEXT_LIMITS, escapeXml, serializeAccountXml } from '../../shared/domain.js'
 import type {
   Article,
   GenerateArticlesInput,
@@ -89,13 +89,13 @@ export class ArticleGenerator {
     const selection = input.accountSelection
     const accountId = selection?.mode === 'none' ? undefined : selection?.mode === 'specific' ? selection.accountId : input.accountId ?? framework?.accountId
     const account = this.resolveAccount(accountId)
+    if (account && account.status !== 'locked') throw new Error('生成文章前请先锁定账号定位')
     const materials = this.resolveMaterials(input.materialIds)
     const outline = writingOutline(framework?.rawXml, manualOutline)
     const total = input.count
     const accountXml = account
       ? serializeAccountXml(account.fields, account.redlines, {
-          memories: account.memories, memoryLimit: 4,
-          samples: account.styleSamples, sampleCharBudget: 1600
+          ...ACCOUNT_CONTEXT_LIMITS.article, memories: account.memories, samples: account.styleSamples
         })
       : ''
     const skills = selectedSkills(this.database.settings.read(WRITING_SKILLS_SETTING), input.writingSkillIds, input.brief?.genre)

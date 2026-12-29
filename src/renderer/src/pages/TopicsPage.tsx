@@ -1,3 +1,4 @@
+import { AccountContext } from '../components/AccountContext'
 import { SourcePlatformIcon } from '../components/SourcePlatformIcon'
 import { orderTopicDialogFields } from '../topic-dialog-fields'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -91,7 +92,7 @@ export function TopicsPage({
   const { seedKeyword, count = 3, poolMode = 'round-robin' } = draft
   const favoriteIds = useMemo(() => new Set(draft.favoriteIds), [draft])
   function updateDraft(changes: Partial<TopicDraft>): void {
-    const next = { ...draft, accountIds: [...accountIds], ...changes }
+    const next = { ...draft, ...changes }
     activeDraft.current = next
     setDraft(next)
     try {
@@ -230,9 +231,9 @@ export function TopicsPage({
     if (!seedKeywords.length) return showToast({ type: 'error', message: '请填写热点关键词或主题（每行一个）' })
     if (!models.length) {
       if (draftError) return showToast({ type: 'error', message: draftError })
-      // 热点带入、旧草稿可能没有显式账号池。在离开页面前冻结这一次的真实选择。
+      // 只保留用户主动设置的账号池，未指定时继续跟随当前账号。
       try {
-        writeTopicDraft(localStorage, currentAccountId, { ...draft, accountIds: [...accountIds] })
+        writeTopicDraft(localStorage, currentAccountId, draft)
       } catch {
         return setDraftError('本地暂存失败，请先保存想法再离开。')
       }
@@ -391,6 +392,9 @@ export function TopicsPage({
                     {!accountIds.size && <p className="micro-copy">{currentAccountId && !currentLockedId ? '账号未锁定，使用通用创作' : '通用创作'}</p>}
                     {lockedAccounts.length > MAX_TOPIC_ACCOUNTS && <p className="micro-copy">单次最多选择 {MAX_TOPIC_ACCOUNTS} 个账号。</p>}
                   </div>
+                  {currentLockedId && !accountIds.size && <button type="button" className="text-button" onClick={() => updateDraft({ accountIds: undefined })}>使用当前账号</button>}
+                  {currentAccountId && !currentLockedId && <button type="button" className="text-button" onClick={() => onNavigate('accounts')}>去锁定账号定位</button>}
+                  {selectedAccounts.map(account => <AccountContext key={account.id} id={account.id} stage="topic" />)}
                   {invalidAccounts && <p className="inline-alert" role="alert">部分账号已解锁或删除，请核对。
                     <button className="text-button" onClick={() => updateDraft({ accountIds: selectedAccounts.map(item => item.id) })}>移除失效账号</button>
                   </p>}

@@ -26,7 +26,7 @@ function fixture(replies: (string | Error)[]) {
     models: [{ modelId: 'm', displayName: '测试', enabled: true, isDefault: true, reasoningVariants: [] }] })
   const account = db.saveAccount({ fields: createAccountFields({ 账号名称: '本期账号' }), wizardAnswers: [], status: 'locked', source: 'manual' })
   db.addAccountRedline({ profileId: account.id, kind: 'dont', content: '禁止外推' })
-  db.saveAccountStyleSample({ profileId: account.id, title: '例文', tag: '示范', excerpt: '不应给复审的例文' })
+  db.saveAccountStyleSample({ profileId: account.id, title: '例文', tag: '示范', excerpt: '账号风格参考例文' })
   const skills = ['所选规则', '未选规则'].map(content => ({ id: crypto.randomUUID(), name: content, content }))
   db.settings.write(WRITING_SKILLS_SETTING, skills)
   const framework = db.saveManualFramework({ materialIds: [], manualTopic: '本期议题', status: 'draft',
@@ -92,7 +92,7 @@ describe('本篇要求和写作规则按稿件版本管理', () => {
     db.setReviewTaskProblemsAdopted(task.id, false)
     expect(db.getArticle(candidate.id)?.revisionItems).toMatchObject([{ id: problems[0].id, anchor: '条件仍然成立' }])
     expect(calls[2]).not.toContain('不应自动执行')
-    expect(calls[1]).not.toContain('不应给复审的例文')
+    expect(calls[1]).toContain('账号风格参考例文')
     for (const text of calls) {
       for (const marker of ['本期议题', '禁止外推', '框架原版', '当篇补充说明', '所选规则', '读者甲', '先试用再决定&lt;审慎&gt;']) expect(text).toContain(marker)
       expect(text).not.toMatch(/未选规则|不应混入/)
@@ -149,7 +149,7 @@ describe('本篇要求和写作规则按稿件版本管理', () => {
     expect(calls).toHaveLength(2)
     expect(calls[1]).toContain('禁止外推')
     expect(calls[1]).toContain('所选规则')
-    expect(calls[1]).not.toMatch(/未选规则|不应给复审的例文/)
+    expect(calls[1]).not.toMatch(/未选规则|账号风格参考例文/)
     expect(result.articles[0].rawMarkdown).toBe(original)
   })
 

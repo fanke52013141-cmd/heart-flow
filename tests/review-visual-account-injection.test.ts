@@ -26,7 +26,8 @@ function setup(limits?: { contextLimit?: number; outputLimit?: number }) {
   db.addAccountRedline({ profileId: current.id, kind: 'dont', content: '当前账号的红线不应出现' })
   const owner = db.saveAccount({ fields: createAccountFields({ 账号名称: '文章所属账号', 写作风格: '犀利克制' }), wizardAnswers: [], status: 'locked', source: 'manual' })
   db.addAccountRedline({ profileId: owner.id, kind: 'dont', content: '禁止使用营销号口吻' })
-  db.saveAccountStyleSample({ profileId: owner.id, title: '代表作', tag: '全文语感', excerpt: '这段样文正文不应被注入评审与配图请求。' })
+  db.addAccountMemory({ profileId: owner.id, insight: '先交代读者的使用场景', source: '发布复盘' })
+  db.saveAccountStyleSample({ profileId: owner.id, title: '代表作', tag: '全文语感', excerpt: '以真实案例开头，短句收尾。' })
   const withAccount = db.saveArticle({ materialIds: [], manualOutline: '', status: 'draft', source: 'manual', rawMarkdown: '# 有账号的文章\n\n正文段落。', accountId: owner.id })
   const noAccount = db.saveArticle({ materialIds: [], manualOutline: '', status: 'draft', source: 'manual', rawMarkdown: '# 无账号的文章\n\n正文段落。' })
   return { db, withAccount, noAccount }
@@ -37,7 +38,7 @@ function userText(request: UnifiedRequest): string {
 }
 
 describe('Req 18: review injects the article owner account context', () => {
-  it('review injects owner positioning and redlines, excludes style samples and the current-account context', async () => {
+  it('review injects owner positioning and redlines, includes owner samples and memories, excludes the current account', async () => {
     const { db, withAccount } = setup()
     try {
       const { gateway, requests } = fakeGateway(REVIEW_XML)
@@ -49,7 +50,8 @@ describe('Req 18: review injects the article owner account context', () => {
       expect(text).toContain('<账号定位>')
       expect(text).toContain('文章所属账号')
       expect(text).toContain('禁止使用营销号口吻')
-      expect(text).not.toContain('这段样文正文不应被注入')
+      expect(text).toContain('以真实案例开头，短句收尾。')
+      expect(text).toContain('先交代读者的使用场景')
       expect(text).not.toContain('当前账号的红线不应出现')
     } finally { db.close() }
   })

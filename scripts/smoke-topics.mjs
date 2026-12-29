@@ -239,6 +239,29 @@ try {
   await taskCenter.locator('.task-item').filter({ hasText: generationTask.label }).getByRole('button', { name: '打开结果' }).first().click()
   await taskCenter.waitFor({ state: 'hidden' })
   await window.waitForFunction(id => location.hash.includes(`topicId=${encodeURIComponent(id)}`), generationTask.resultIds[0])
+  const draftAccount = await window.evaluate(async () => {
+    const api = window.moliu.accounts
+    const profile = await api.save({ fields: [{ id: crypto.randomUUID(), name: '账号名称', value: '锁定后继承', isDefault: true }], wizardAnswers: [], status: 'draft', source: 'manual' })
+    await api.setCurrent(profile.id)
+    return profile.id
+  })
+  async function reopenTopics() {
+    await window.reload()
+    await window.getByRole('button', { name: '选题生成', exact: true }).first().click()
+    await window.locator('textarea[name="seedKeyword"]').waitFor()
+  }
+  await reopenTopics()
+  await window.locator('textarea[name="seedKeyword"]').fill('锁定后保留我的主题')
+  await window.evaluate(id => window.moliu.accounts.setLocked(id, true), draftAccount)
+  await reopenTopics()
+  const checkbox = window.getByRole('checkbox', { name: '锁定后继承' })
+  if (!await checkbox.isChecked()) throw new Error('锁定后未继承账号')
+  await window.getByRole('button', { name: '先保存想法' }).click()
+  await window.waitForFunction(async id => (await window.moliu.topics.list()).some(topic =>
+    topic.seedKeyword === '锁定后保留我的主题' && topic.accountIds.length === 1 && topic.accountIds[0] === id), draftAccount)
+  await checkbox.uncheck()
+  await reopenTopics()
+  if (await checkbox.isChecked()) throw new Error('主动选择的通用创作被覆盖')
   console.log('Topic smoke test passed: batch generation, versions, library toggle, schema persistence, direct framework handoff')
 } finally {
   await application.close()

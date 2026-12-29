@@ -122,11 +122,21 @@ export class WechatPublishService {
     return { ok: true, latencyMs: Math.round(performance.now() - started), message: input ? '当前表单凭证验证成功，请保存以启用' : '公众号凭证验证成功' }
   }
 
+  checkAccountTarget(accountId: string | undefined, appId: string) {
+    const account = accountId ? this.database.getAccount(accountId) : null
+    const boundAppIds = account?.platformAccounts.filter(item => item.platform === '公众号 AppID').map(item => item.handle) ?? []
+    const issue = accountId && !account ? '文章所属账号已删除，请核对归属'
+      : boundAppIds.length && !boundAppIds.includes(appId) ? '目标公众号与创作账号绑定不符，请切换公众号或核对平台账号' : ''
+    return { accountName: account?.name, boundAppIds, issue }
+  }
+
   async preflight(input: PushWechatDraftInput): Promise<DeliveryCheck> {
     const issues: string[] = []
     const article = this.database.getArticle(input.articleId)
     const layout = this.database.getArticleLayout(input.layoutId)
     const channel = this.database.getWechatPublishChannel()
+    const { accountName, boundAppIds, issue } = this.checkAccountTarget(article?.accountId, channel.appId)
+    if (issue) issues.push(issue)
     if (!article) issues.push('文章不存在')
     else if (this.database.workflow.isReviewCandidate(article.id)) issues.push(REVIEW_CANDIDATE)
     if (!layout || layout.articleId !== input.articleId) issues.push('排版稿不属于当前文章')
@@ -170,7 +180,7 @@ export class WechatPublishService {
     if (remoteImages.some(url => !url.startsWith('moliu-asset://') && !/^https?:\/\/mmbiz\.(?:qpic|qlogo)\.cn\//i.test(url))) {
       issues.push('正文含外部图片，请先导入到配图并重新插入，确保公众号可读取')
     }
-    return { ready: !issues.length, issues, localImageCount: names.length, title, articleVersionNumber: article?.versionCount ?? 0, appId: channel.appId }
+    return { accountName, boundAppIds, ready: !issues.length, issues, localImageCount: names.length, title, articleVersionNumber: article?.versionCount ?? 0, appId: channel.appId }
   }
 
   /** 两个写操作都在取 token 前及发出请求前检查；校验与占位之间不能 await。 */
@@ -183,6 +193,8 @@ export class WechatPublishService {
     this.assertExpectedAppId(snapshot.appId)
     const article = this.database.getArticle(record.articleId)
     if (!article || record.articleVersionId !== article.currentVersionId) throw new Error('正文已有新版本或原文已删除，请重新排版并推送')
+    const { issue } = this.checkAccountTarget(article.accountId, snapshot.appId)
+    if (issue) throw new Error(issue)
     if (this.database.workflow.isReviewCandidate(article.id)) throw new Error(REVIEW_CANDIDATE)
     this.database.workflow.assertSaved(article.id)
     const layout = this.database.getArticleLayout(record.layoutId)

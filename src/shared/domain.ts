@@ -11,6 +11,15 @@ import {
 } from './contracts.js'
 
 export const DEFAULT_ACCOUNT_MEMORY_LIMIT = 10
+
+// 模型请求和界面摘要使用同一份上限。
+export const ACCOUNT_CONTEXT_LIMITS = {
+  hotspot: { memoryLimit: 8, sampleCharBudget: 0 },
+  topic: { memoryLimit: DEFAULT_ACCOUNT_MEMORY_LIMIT, sampleCharBudget: 0 },
+  framework: { memoryLimit: 3, sampleCharBudget: 400 },
+  article: { memoryLimit: 4, sampleCharBudget: 1600 },
+  review: { memoryLimit: 4, sampleCharBudget: 800 }
+} as const
 export const DEFAULT_STYLE_SAMPLE_CHAR_BUDGET = 3000
 
 export interface SerializeAccountXmlOptions {

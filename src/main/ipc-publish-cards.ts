@@ -145,8 +145,15 @@ export function registerPublishCardsIpc(handle: Handle, { database, services }: 
       if (input.platform === 'wechat-newspic' && (title.length > 32 || pages.length > 20 || form.digest.length > 120)) {
         throw new Error('小绿书标题最多 32 字，摘要最多 120 字，图片最多 20 张')
       }
+      const source = group.source
+      function checkSource() {
+        if (!source) return
+        const article = savedArticle(source.articleId, source.versionId)
+        const { issue } = wechat.checkAccountTarget(article.accountId, input.appId ?? '')
+        if (issue) throw new Error(issue)
+      }
       if (input.action === 'push') {
-        if (group.source) savedArticle(group.source.articleId, group.source.versionId)
+        checkSource()
         if (input.platform !== 'wechat-newspic' || !input.appId) throw new Error('请先连接并确认目标公众号')
         if (group.deliveries.some(item => item.platform === input.platform && item.status === 'unknown' && item.appId === input.appId)) {
           throw new Error('上次推送结果待核对，请先检查公众号草稿箱')
@@ -166,13 +173,11 @@ export function registerPublishCardsIpc(handle: Handle, { database, services }: 
         return result
       }
       // Rendering can take time; recheck the article after rendering, before recording or sending.
-      if (group.source) savedArticle(group.source.articleId, group.source.versionId)
+      checkSource()
       await store.recordDelivery(group.id, group.updatedAt, { ...delivery, appId: input.appId })
       let result: { mediaId: string }
       try {
-        result = await wechat.pushNewsPicImages({ title, digest: form.digest || undefined, appId: input.appId!, images, beforeDraft: () => {
-          if (group.source) savedArticle(group.source.articleId, group.source.versionId)
-        } })
+        result = await wechat.pushNewsPicImages({ title, digest: form.digest || undefined, appId: input.appId!, images, beforeDraft: checkSource })
       } catch (error) {
         if (!(error instanceof Error) || error.name !== 'WechatNewsPicUnknownError') {
           await store.resolveDelivery(group.id, delivery.id, 'failed', error instanceof Error ? error.message : '微信拒绝创建草稿')

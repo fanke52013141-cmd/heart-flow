@@ -1,3 +1,4 @@
+import { AccountContext } from '../components/AccountContext'
 import { usePlan } from '../components/EditorialPlan'
 import { MaterialContextPreview } from '../components/MaterialContextPreview'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -24,7 +25,6 @@ import { MaterialPicker } from '../components/MaterialPicker'
 import { useGenerationStream, isCancelError } from '../hooks/useGenerationStream'
 import { useEditorialDraft, useFrameworkDraft } from '../hooks/useEditorialDraft'
 import { frameworkIssue, frameworkTitle } from '../../../shared/editorial-context'
-import { resolveAccountSelection } from '../../../shared/creation-state'
 import { availableModels, decodeModelTarget, encodeModelTarget, useModelTarget } from '../lib/models'
 import { errorMessage, formatDate, MISSING_MODEL_MESSAGE, SELECT_MODEL_MESSAGE } from '../lib'
 
@@ -51,7 +51,8 @@ export function FrameworksPage({
     templateId: '', topicId: 'auto', accountId: currentAccountId ?? '', count: 3, research: true, useSkill: false, verifySkill: false
   })
   const { count, research, useSkill, verifySkill } = settings.value
-  const accountId = resolveAccountSelection({ current: settings.value.accountId, accounts, currentAccountId, initialized: settings.stored }).accountId
+  const accountId = settings.value.accountId
+  const accountUnavailable = Boolean(accountId && !accounts.some(item => item.id === accountId && item.status === 'locked'))
   const templateId = templates.find(item => item.id === settings.value.templateId)?.id ??
     templates.find(item => item.isDefault)?.id ?? templates[0]?.id ?? ''
   const topicId = settings.value.topicId === 'auto'
@@ -131,6 +132,7 @@ export function FrameworksPage({
   }), [showToast])
 
   async function generate(): Promise<void> {
+    if (accountUnavailable) return showToast({ type: 'warning', message: '请锁定账号定位或选择通用创作' })
     const target = decodeModelTarget(modelTarget)
     if (!templateId) return showToast({ type: 'error', message: '请选择框架模板' })
     if (!topicId && !manualTopic.trim()) return showToast({ type: 'error', message: '请选择选题，或填写框架主题' })
@@ -214,7 +216,10 @@ export function FrameworksPage({
       <header><div><h3>生成设置</h3></div>{selectedTemplate && <span>{selectedTemplate.sections.length}&nbsp;个章节</span>}</header>
       <div className="framework-compose-grid">
         <label className="field"><span>框架模板</span><Select value={templateId} onChange={value => settings.patch({ templateId: value })} placeholder="选择模板" options={templates.map((template) => ({ value: template.id, label: template.name, hint: template.isDefault ? '默认' : undefined }))} ariaLabel="框架模板" /></label>
-        <label className="field"><span>账号定位（可选）</span><Select value={accountId} onChange={value => settings.patch({ accountId: value })} placeholder="不使用账号定位" options={[{ value: '', label: '不使用账号定位' }, ...accounts.map((account) => ({ value: account.id, label: account.name, hint: account.status === 'draft' ? '草稿' : undefined }))]} ariaLabel="账号定位" /></label>
+        <label className="field"><span>账号定位（可选）</span><Select value={accountId} onChange={value => settings.patch({ accountId: value })} placeholder={accountUnavailable ? '请重新选择账号' : '不使用账号定位'} options={[{ value: '', label: '不使用账号定位' }, ...accounts.filter(account => account.status === 'locked').map((account) => ({ value: account.id, label: account.name }))]} ariaLabel="账号定位" /></label>
+      {accountUnavailable ? <p className="inline-alert">账号未锁定或已删除，请重新选择账号或选择通用创作。
+        <button type="button" className="text-button" onClick={() => onNavigate('accounts')}>查看账号定位</button>
+      </p> : accountId && <AccountContext id={accountId} stage="framework" />}
         <label className="field"><span>选题（可选）</span><Select value={topicId} onChange={setTopicId} placeholder="不关联选题" options={[{ value: '', label: '不关联选题' }, ...topics.map((topic) => ({ value: topic.id, label: topic.fields['选题主题'] || topic.seedKeyword }))]} ariaLabel="选题" /></label>
       </div>
       <label className="field framework-topic-field"><span>补充主题（未选选题时必填）</span><textarea name="manualTopic" autoComplete="off" rows={2} maxLength={2000} value={manualTopic} onChange={(event) => inputs.patch({ manualTopic: event.target.value })} onKeyDown={(event) => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') { event.preventDefault(); void generate() } }} placeholder="输入主题（Ctrl+Enter 生成）" /></label>

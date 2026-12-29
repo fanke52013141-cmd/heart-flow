@@ -1,3 +1,4 @@
+import { AccountContext } from '../components/AccountContext'
 import { QualityPanel } from '../components/QualityPanel'
 import { usePlan } from '../components/EditorialPlan'
 import { PreferenceEditor } from '../components/EditingPreferences'
@@ -36,7 +37,6 @@ import { frameworkIssue, frameworkOptions, frameworkTitle, manualArticleMarkdown
 import { useWorkDraft } from '../hooks/useWorkDraft'
 import { getDraftState } from '../lib/work-drafts'
 import { useReportWork } from '../active-work'
-import { resolveAccountSelection } from '../../../shared/creation-state'
 import { countArticleWords, estimateReadMinutes, runArticleChecks, type ArticleCheckReport } from '../../../shared/article-checker'
 import { diffLines } from '../../../shared/text-diff'
 import { availableModels, decodeModelTarget, encodeModelTarget, useModelTarget } from '../lib/models'
@@ -84,11 +84,12 @@ export function ArticlesPage({ accounts, providers, currentAccountId, onNavigate
     added: [] as string[], excluded: [] as string[], keepAccount: false
   })
   const { frameworkId, count, polish, manualOutline, added, excluded } = composer.value
-  const accountId = resolveAccountSelection({ current: composer.value.accountId, accounts, currentAccountId, initialized: composer.stored }).accountId
+  const accountId = composer.value.accountId
+  const accountUnavailable = Boolean(accountId && !accounts.some(item => item.id === accountId && item.status === 'locked'))
   const setCount = (value: number): void => composer.patch({ count: value })
   function chooseFramework(value: string): void {
     setComposeError(undefined)
-    if (value !== frameworkId) composer.patch({ frameworkId: value, excluded: [], keepAccount: false })
+    if (value !== frameworkId) composer.patch({ frameworkId: value, accountId: frameworks.find(item => item.id === value)?.accountId ?? accountId, excluded: [], keepAccount: false })
   }
   const [revising, setRevising] = useState(false)
   const revisionOptions = useEditorialDraft('article-revision-options:' + selectedId, {
@@ -243,7 +244,7 @@ export function ArticlesPage({ accounts, providers, currentAccountId, onNavigate
       return
     }
     if (frameworkId !== focusFrameworkId) {
-      composer.patch({ frameworkId: focusFrameworkId, added: [], excluded: [], manualOutline: '', keepAccount: false })
+      composer.patch({ frameworkId: focusFrameworkId, accountId: frameworks.find(item => item.id === focusFrameworkId)?.accountId ?? accountId, added: [], excluded: [], manualOutline: '', keepAccount: false })
     }
     recent.patch({ origin: focusFrameworkId })
     setComposerOpen(true)
@@ -264,6 +265,7 @@ export function ArticlesPage({ accounts, providers, currentAccountId, onNavigate
   const filteredArticles = articles
 
   async function generate(candidateCount: number = count): Promise<void> {
+    if (accountUnavailable) return showToast({ type: 'warning', message: '请锁定账号定位或选择通用创作' })
     if (stream.active || importing) return
     if (!models.length) {
       setComposeError({ field: 'model', message: '还没有可用的文本模型。可以直接手写，或配置模型后继续。' })
@@ -566,7 +568,10 @@ export function ArticlesPage({ accounts, providers, currentAccountId, onNavigate
       <div className="article-composer-body">
       <div className="article-compose-grid">
         <label className="field"><span>内容框架</span><Select detailed value={frameworkId} onChange={chooseFramework} placeholder="不关联框架" ariaLabel="内容框架" options={[{ value: '', label: '不关联框架' }, ...frameworkOptions(frameworks)]} /></label>
-        <label className="field"><span>账号定位</span><Select value={accountId} onChange={value => composer.patch({ accountId: value, keepAccount: false })} placeholder="不使用账号定位" ariaLabel="账号定位" options={[{ value: '', label: '不使用账号定位' }, ...accounts.map((account) => ({ value: account.id, label: account.name, hint: account.status === 'draft' ? '草稿' : undefined }))]} /></label>
+        <label className="field"><span>账号定位</span><Select value={accountId} onChange={value => composer.patch({ accountId: value, keepAccount: false })} placeholder={accountUnavailable ? '请重新选择账号' : '不使用账号定位'} ariaLabel="账号定位" options={[{ value: '', label: '不使用账号定位' }, ...accounts.filter(account => account.status === 'locked').map((account) => ({ value: account.id, label: account.name }))]} /></label>
+      {accountUnavailable ? <p className="inline-alert">账号未锁定或已删除，请重新选择账号或选择通用创作。
+        <button type="button" className="text-button" onClick={() => onNavigate('accounts')}>查看账号定位</button>
+      </p> : accountId && <AccountContext id={accountId} stage="article" />}
         {models.length ? <label className="field"><span>模型</span><Select value={modelTarget} onChange={(value) => { setComposeError(undefined); setModelTarget(value) }} placeholder="选择模型" ariaLabel="模型" options={[{ value: '', label: '选择模型' }, ...models.map(({ provider, model }) => ({ value: encodeModelTarget(provider.id, model.modelId), label: model.displayName, hint: provider.displayName }))]} /></label>
           : <div className="field"><span className="field-label">暂未配置文本模型</span>
             <button className="button secondary" disabled={importing} onClick={() => {

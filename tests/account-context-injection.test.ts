@@ -262,6 +262,13 @@ describe('Batch A: account memories, redlines, and style samples context injecti
       expect(articleUser).toContain('禁止使用营销号口吻')
       expect(articleUser).toContain('复盘发现真实数据对比完读率翻倍')
       expect(articleUser).toContain('工具本身不会替你思考')
+
+      db.setAccountLocked(account.id, false)
+      const before = requests.length
+      const options = { accountId: account.id, materialIds: [], providerId: 'p1', model: 'm1', count: 1 }
+      await expect(frameworkGenerator.generate({ ...options, templateId: template.id, manualTopic: '草稿账号' })).rejects.toThrow('锁定账号定位')
+      await expect(articleGenerator.generate({ ...options, manualOutline: '草稿账号' })).rejects.toThrow('锁定账号定位')
+      expect(requests).toHaveLength(before)
     } finally {
       db.close()
     }

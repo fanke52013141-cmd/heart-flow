@@ -1020,7 +1020,7 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const platformPresets = ['微信公众号', '小红书', '抖音', 'B站', '知乎', '视频号', '微博', '快手']
+  const platformPresets = ['微信公众号', '公众号 AppID', '小红书', '抖音', 'B站', '知乎', '视频号', '微博', '快手']
 
   async function add(): Promise<void> {
     if (!handle.trim()) return
@@ -1050,13 +1050,14 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
 
   return (
     <section className="panel dimension-panel" aria-label="平台账号">
+      <p className="micro-copy">选择「公众号 AppID」可限定推送和发表目标。绑定后，只能发往此账号列出的 AppID。</p>
       <div className="dimension-add-row">
         <label className="field">
           <span>平台</span>
           <Select value={platform} onChange={setPlatform} ariaLabel="平台" options={platformPresets.map((name) => ({ value: name, label: name }))} />
         </label>
         <label className="field">
-          <span>账号名 / ID</span>
+          <span>{platform === '公众号 AppID' ? '公众号 AppID' : '账号名 / ID'}</span>
           <input
             name="platformHandle"
             autoComplete="off"
@@ -1064,7 +1065,7 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
             maxLength={100}
             onChange={(event) => setHandle(event.target.value)}
             onKeyDown={(event) => { if (event.key === 'Enter' && handle.trim()) void add() }}
-            placeholder="例：心流实验室"
+            placeholder={platform === '公众号 AppID' ? '填写发布管理中已验证的 AppID' : '例：心流实验室'}
           />
         </label>
         <label className="field dimension-add-main">

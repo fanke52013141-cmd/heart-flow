@@ -1,3 +1,4 @@
+import { AccountContext } from '../components/AccountContext'
 import { editorRoles } from '../../../shared/editorial-quality'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -343,6 +344,7 @@ export function ReviewsPage({ providers, onNavigate, focusArticleId, compareCand
       </div>}
     />
     {selectionError && <p className="inline-alert" role="alert">{selectionError}</p>}
+    {selectedArticle?.accountId && <AccountContext id={selectedArticle.accountId} stage="review" />}
     <SavedVersionGate article={selectedArticle} onSaved={refresh} onNavigate={onNavigate} />
 
     {!articles.length ? (

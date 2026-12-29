@@ -1,7 +1,7 @@
 import { planText } from './editorial-plan.js'
 import { currentGenerationId } from './task-runner.js'
 import { buildMaterialContext, contextBudget, fitOutput, modelOutputTokens } from './material-context.js'
-import { escapeXml, serializeAccountXml } from '../../shared/domain.js'
+import { ACCOUNT_CONTEXT_LIMITS, escapeXml, serializeAccountXml } from '../../shared/domain.js'
 import type {
   Framework,
   FrameworkSection,
@@ -45,6 +45,7 @@ export class FrameworkGenerator {
 
     const account = input.accountId ? this.database.getAccount(input.accountId) : null
     if (input.accountId && !account) throw new Error('所选账号定位不存在')
+    if (account && account.status !== 'locked') throw new Error('生成框架前请先锁定账号定位')
 
     const requestedIds = [...new Set(input.materialIds)]
     const materials = this.database.listMaterials()
@@ -153,8 +154,7 @@ export class FrameworkGenerator {
     context.onStream?.({ phase: 'start', index: context.index, total: context.total })
     const accountXml = context.account
       ? serializeAccountXml(context.account.fields, context.account.redlines, {
-          memories: context.account.memories, memoryLimit: 3,
-          samples: context.account.styleSamples, sampleCharBudget: 400
+          ...ACCOUNT_CONTEXT_LIMITS.framework, memories: context.account.memories, samples: context.account.styleSamples
         })
       : ''
     const target = [serializeFrameworkTopic(context.topic, context.manualTopic), planText(context.input.plan)].filter(Boolean).join('\n')

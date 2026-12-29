@@ -377,6 +377,7 @@ export class AccountRepository {
     const platform = input.platform.trim()
     if (!platform) throw new Error('平台名不能为空')
     if (!handle) throw new Error('账号标识不能为空')
+    if (platform === '公众号 AppID' && !/^wx[a-zA-Z0-9_-]+$/.test(handle)) throw new Error('请填写以 wx 开头的公众号 AppID')
     if (!this.get(input.profileId)) throw new Error('账号不存在')
     const now = new Date().toISOString()
     const row: AccountPlatformBinding = {

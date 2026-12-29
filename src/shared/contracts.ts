@@ -1217,7 +1217,7 @@ export interface Publication { id: string; articleId: string; articleVersionId: 
 export interface PublishDigestVersion { digestSource?: 'auto' | 'manual'; digestVersionId?: string }
 export interface PushWechatDraftInput extends PublishDigestVersion { articleId: string; layoutId: string; thumbMediaId?: string; coverAssetId?: string; author?: string; digest?: string; contentSourceUrl?: string; appId?: string; publishTitle?: string; publishTitleVersionId?: string }
 export interface PublishFormDraft extends PublishDigestVersion { articleId: string; layoutId: string; appId: string; coverAssetId: string; thumbMediaId: string; author: string; digest: string; contentSourceUrl: string; importSource?: ContentImportSource; publishTitle?: string; publishTitleVersionId?: string }
-export interface DeliveryCheck { ready: boolean; issues: string[]; localImageCount: number; title: string; articleVersionNumber: number; appId: string }
+export interface DeliveryCheck { accountName?: string; boundAppIds?: string[]; ready: boolean; issues: string[]; localImageCount: number; title: string; articleVersionNumber: number; appId: string }
 export interface UpdatePublicationInput { id: string; status: 'published'; publishedUrl: string }
 /** 发布复盘：人工记录「目标 / 结果 / 经验」，用来喂给账号记忆 */
 export interface PublicationMetrics { reads?: number; shares?: number; followers?: number; conversions?: number; cutoff?: string }

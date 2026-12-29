@@ -1,3 +1,4 @@
+import { AccountContext } from '../components/AccountContext'
 import { TopHubCatalog } from '../components/TopHubPanels'
 import { NumberInput } from '../components/NumberInput'
 import { PageHeader } from '../components/PageHeader'
@@ -1155,6 +1156,7 @@ export function HotspotsPage({
                   options={availableModels.map(({ provider, model }) => ({ value: encodeModelTarget(provider.id, model.modelId), label: model.displayName, hint: provider.displayName }))}
                 />
               </label>
+              {filterAccountId && <AccountContext id={filterAccountId} stage="hotspot" />}
               <label className="field">
                 <span>每个平台取前 N 名</span>
                 <NumberInput

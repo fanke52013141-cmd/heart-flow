@@ -41,6 +41,8 @@ try {
     await publishing.saveWechatChannel({ appId: 'wx-local-handoff', appSecret: 'fake-value', enabled: true })
     const account = await window.moliu.accounts.save({ fields: [{ id: crypto.randomUUID(), name: '账号名称', value: '排版验收', isDefault: true }],
       wizardAnswers: [], status: 'locked', source: 'manual' })
+    const binding = { profileId: account.id, platform: '公众号 AppID' }
+    await window.moliu.accounts.addPlatformAccount({ ...binding, handle: 'wx-other' })
     const create = (title, extra = '') => articles.save({ accountId: account.id, materialIds: [], manualOutline: '', status: 'draft', source: 'manual', rawMarkdown: `# ${title}\n\n## 报名材料\n\n携带身份证与准考证，核对准考证上的地址。${extra}` })
     const other = await create('另一篇文章', '\n\n| 岗位 | 人数 |\n| --- | --- |\n| 综合岗 | 12 | 仅限应届 |')
     const foreign = await layouts.create({ articleId: other.id, platform: 'wechat' })
@@ -51,6 +53,16 @@ try {
       styleConfig: { brandHeaderText: '科技蓝 · 考前提醒', brandFooterText: '蓝稿专属页脚：带齐证件' } })
     const second = await layouts.create({ articleId, platform: 'wechat', themeId: 'forest',
       styleConfig: { brandHeaderText: '森林绿 · 报名公告', brandFooterText: '绿稿专属页脚：扫码进群' } })
+    const target = { articleId, layoutId: first.id, appId: 'wx-local-handoff', thumbMediaId: 'thumb-local' }
+    const blocked = await publishing.preflight(target)
+    if (blocked.ready || !blocked.issues.some(issue => issue.includes('绑定不符'))) throw new Error('未阻止跨账号推送')
+    try {
+      await publishing.pushWechatDraft(target)
+      throw new Error('跨账号请求已发出')
+    } catch (error) {
+      if (!String(error).includes('绑定不符')) throw error
+    }
+    await window.moliu.accounts.addPlatformAccount({ ...binding, handle: target.appId })
     // 模拟已有另一版的发布表单，不能让它把本次指定稿件覆盖掉。
     await publishing.saveForm({ articleId, layoutId: second.id, appId: 'wx-local-handoff',
       author: '本地测试', digest: '', coverAssetId: '', thumbMediaId: 'thumb-local', contentSourceUrl: '' })
@@ -67,9 +79,7 @@ try {
     const params = new URLSearchParams(page.url().split('#')[1].split('?')[1])
     assert.equal(params.get('articleId'), seed.articleId)
     assert.equal(params.get('articleVersionId'), seed.articleVersionId)
-    await view.getByText('查看正文排版', { exact: true }).waitFor()
-    if (!await view.locator('details').evaluate(el => el.open)) await view.locator('summary').click()
-    await view.locator('.layout-preview-body').getByText(footer, { exact: false }).first().waitFor()
+    await view.frameLocator('iframe[title="公众号手机预览"]').getByText(footer, { exact: false }).first().waitFor()
     assert.ok((await pick.innerText()).includes(id.slice(0, 8).toUpperCase()))
   }
   const first = () => preview(seed.first, '蓝稿专属页脚')
@@ -136,7 +146,7 @@ try {
     await go({ ...route, ...patch })
     await page.locator('#publish-preflight').getByRole('alert').filter({ hasText: reason }).waitFor()
     assert.equal(await view.count(), 0)
-    assert.ok(await push.isDisabled())
+    assert.equal(await page.locator('#publish-preflight').getByRole('button', { name: '推送草稿箱', disabled: false }).count(), 0)
   }
   await snap('05-失效目标拦截')
   // 结构降级提示应在重新打开的交付页可见，且不能混入正文或串到下一份稿件。
@@ -146,8 +156,7 @@ try {
   await warning.waitFor()
   await page.reload({ waitUntil: 'domcontentloaded' })
   await warning.waitFor()
-  await view.locator('summary').click()
-  const rawTable = await view.locator('.layout-preview-body').innerText()
+  const rawTable = await view.frameLocator('iframe[title="公众号手机预览"]').locator('body').innerText()
   assert.match(rawTable, /仅限应届/)
   assert.doesNotMatch(rawTable, /已按原文显示/)
   await snap('05b-交付保留表格提醒')
@@ -165,16 +174,16 @@ try {
   }, seed.articleId)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await second()
-  await view.getByText(/仅可预览，不能推送/).waitFor()
-  await view.getByText(/使用正文第 1 版/).waitFor()
-  assert.ok(await page.locator('input[name="publishTitle"]').isDisabled())
-  assert.ok(await push.isDisabled())
+  await page.getByText('这份旧排版只可查看', { exact: false }).waitFor()
+  await view.getByText('历史排版稿').waitFor()
+  assert.equal(await page.locator('input[name="publishTitle"]:enabled').count(), 0)
+  assert.equal(await page.locator('#publish-preflight').getByRole('button', { name: '推送草稿箱', disabled: false }).count(), 0)
   await snap('06-旧正文提示')
   await page.evaluate(id => window.moliu.layouts.remove(id), seed.second)
   await page.reload({ waitUntil: 'domcontentloaded' })
   await page.locator('#publish-preflight').getByRole('alert').filter({ hasText: '已删除' }).waitFor()
   assert.equal(await view.count(), 0)
-  assert.ok(await push.isDisabled())
+  assert.equal(await page.locator('#publish-preflight').getByRole('button', { name: '推送草稿箱', disabled: false }).count(), 0)
   assert.equal(requests.length, 1)
   assert.deepEqual(errors, [])
   console.log('Publish handoff passed: UI, tabs, history, reload, legacy URL, exact mock payload, stale, deleted, platform and version guards', route)
