@@ -50,7 +50,7 @@ try {
   const compatibility = page.locator('.layout-compatibility')
   await compatibility.getByText(/格式检查发现/).waitFor()
   await compatibility.getByText(/375px 渲染发现/).waitFor()
-  await compatibility.getByText('复制图文', { exact: true }).waitFor()
+  await compatibility.getByText('复制正文', { exact: true }).waitFor()
   await compatibility.getByText('推送草稿箱', { exact: true }).waitFor()
   await page.locator('.layout-compatibility > summary').click()
   await capture(page, { path: resolve('artifacts/journey-2026-11-26/layout-theme-gallery.png'), animations: 'disabled' })

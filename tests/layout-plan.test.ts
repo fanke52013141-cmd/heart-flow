@@ -268,14 +268,15 @@ describe('LayoutPlanService 全链路（mock 网关）', () => {
     expect(fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('小红书不接收隐藏的 AI 编排，正常排版和其他平台的主动方案不受影响', () => {
+  it('旧平台无论是否带方案都不能排版，长文编排仍然可用', () => {
     const { db, article } = setup(ARTICLE)
     const service = new ArticleLayoutService(db)
     const input = { articleId: article.id, platform: 'xiaohongshu' as const, plan: { insertions: [], leadIn: '公众号专属' } }
     expect(() => service.create(input)).toThrow('小红书')
     expect(() => service.previewArticle(input)).toThrow('小红书')
     expect(db.listArticleLayouts(article.id)).toHaveLength(0)
-    expect(service.create({ ...input, plan: undefined }).plainText).not.toContain('公众号专属')
+    expect(() => service.create({ ...input, plan: undefined })).toThrow('已停用')
+    expect(service.create({ ...input, platform: 'wechat' }).plainText).toContain('公众号专属')
     expect(service.create({ ...input, platform: 'web' }).plainText).toContain('公众号专属')
   })
 

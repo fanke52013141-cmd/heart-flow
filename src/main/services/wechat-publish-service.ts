@@ -12,13 +12,6 @@ import { formatViolations, validateWechatLayout } from './layout-validator.js'
 
 interface WechatResponse { media_id?: string; url?: string; errcode?: number; errmsg?: string; access_token?: string; expires_in?: number; list?: Array<Record<string, unknown>>; publish_id?: string; publish_status?: number; article_id?: string; fail_idx?: number; article_detail?: { item?: Array<{ article_url?: string }> } }
 export class WechatRejectedError extends Error {}
-/** 请求已经可能到达微信，但客户端未能取得可确认结果。调用方必须让用户核对草稿箱。 */
-export class WechatNewsPicUnknownError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'WechatNewsPicUnknownError'
-  }
-}
 /** 轮询窗口内公众号侧还没出结果：记录已落 unknown（可续查），外层不得覆盖为 failed */
 class PublishPendingError extends Error {}
 const DRAFT_PENDING = '同一公众号的这版正文已有推送结果待确认，请先在交付记录中核对草稿箱，避免重复推送'
@@ -51,21 +44,6 @@ const MIME_BY_EXT: Record<string, string> = { '.png': 'image/png', '.jpg': 'imag
  * 上传前本就持有图片字节，顺手从头部解析，不引入任何图片库依赖。
  * 解析不出（损坏/异形格式）返回 null，调用方跳过即可，不阻塞上传链路。
  */
-/**
- * 构造 newspic 草稿请求的 articles 体（独立导出便于测试）。
- * 图片数组顺序即展示顺序，首张即封面；digest 留空时不带该字段（微信自动抓取）。
- */
-export function buildNewsPicDraftArticles(input: { title: string; digest?: string; mediaIds: string[] }): Array<Record<string, unknown>> {
-  return [{
-    article_type: 'newspic',
-    title: input.title.trim(),
-    ...(input.digest?.trim() ? { digest: input.digest.trim() } : {}),
-    image_info: { image_list: input.mediaIds.map(imageMediaId => ({ image_media_id: imageMediaId })) },
-    need_open_comment: 0,
-    only_fans_can_comment: 0
-  }]
-}
-
 export function imageDimensionsFromBuffer(bytes: Uint8Array): { width: number; height: number } | null {
   // PNG：8 字节签名 + IHDR 块，宽高在固定偏移 16/20（大端）
   if (bytes.length >= 24 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
@@ -282,33 +260,8 @@ export class WechatPublishService {
   }
 
   /**
-   * 供卡片组使用的图片消息入口。图片数据已经是本次交付快照的一部分，因此不要求
-   * 先注册为文章配图资产。appId 是创建预览时确认的目标公众号，防止切换连接后误投。
-   */
-  async pushNewsPicImages(input: { title: string; digest?: string; appId: string; images: Array<{ fileName: string; data: Buffer }>; beforeDraft?: () => void }): Promise<{ mediaId: string; count: number }> {
-    if (this.pushing || this.configurationBusy) throw new Error('公众号操作进行中，请稍后再推送')
-    const images = input.images.slice(0, 20)
-    this.assertExpectedAppId(input.appId)
-    this.assertNewsPicInput(input.title, input.digest, images.length)
-    this.pushing = true
-    try {
-      const mediaIds: string[] = []
-      for (const image of images) {
-        const payload = await this.uploadImageBuffer(image.fileName, image.data, 'cover')
-        if (!payload.media_id) throw new Error('图片上传未返回永久素材标识')
-        mediaIds.push(payload.media_id)
-      }
-      this.assertExpectedAppId(input.appId)
-      return await this.createNewsPicDraft({ title: input.title, digest: input.digest, mediaIds }, input.beforeDraft)
-    } finally {
-      this.pushing = false
-    }
-  }
-
-  /**
    * 发表（freepublish，PRD 批次 6）：把已推送草稿箱的记录提交发布，成功后回填
-   * publishMsgid 与 publishedUrl——这两个字段就绪后 refreshMetrics（阅读统计回填）
-   * 与小绿书交付记录两条被阻塞的链路随之打通。
+   * publishMsgid 与 publishedUrl，供阅读统计回填和交付核对使用。
    *
    * 状态机：submit（草稿 media_id → publish_id）→ 轮询 get（0 成功 / 1 推送中 /
    * 2 原创审核中 / 3 失败）。publish_id 存进 resolution JSON（不加表列，零迁移），
@@ -492,7 +445,7 @@ export class WechatPublishService {
       if (html.includes('moliu-asset:')) throw new Error('正文仍有未处理的本地图片')
       // 草稿 API 通道：data-URI 图不会被微信服务端转存，发出去图片会静默消失，
       // 必须明确拒绝并把出路告诉用户（复制通道可放行，见 prepareClipboard）
-      if (/<img\b[^>]*\bsrc=["']data:image\//i.test(html)) throw new Error('正文含内嵌（base64）图片，草稿接口会静默丢弃它们。请改用「复制图文」通道，或从正文的「图片与导出」导入本地图片')
+      if (/<img\b[^>]*\bsrc=["']data:image\//i.test(html)) throw new Error('正文含内嵌（base64）图片，草稿接口会静默丢弃它们。请改用「复制正文（带格式）」，或从正文的「图片与导出」导入本地图片')
       const check = await this.preflight(snapshot.input)
       if (!check.ready) throw new Error(check.issues.join('；'))
       const token = await this.token()
@@ -616,47 +569,6 @@ export class WechatPublishService {
     if (!channel.enabled || !channel.appId.trim()) throw new Error('公众号连接未启用')
     if (channel.appId !== appId.trim()) throw new Error('目标公众号已变化，请重新确认交付预览')
     if (!channel.hasAppSecret) throw new Error('请先保存公众号凭证')
-  }
-
-  private assertNewsPicInput(title: string, digest: string | undefined, imageCount: number): void {
-    if (!title.trim()) throw new Error('小绿书草稿需要标题')
-    if (title.trim().length > 32) throw new Error('小绿书标题不能超过 32 字')
-    if (digest?.trim().length && digest.trim().length > 120) throw new Error('小绿书摘要不能超过 120 字')
-    if (!imageCount) throw new Error('请至少选择 1 张图片')
-  }
-
-  private async createNewsPicDraft(input: { title: string; digest?: string; mediaIds: string[] }, beforeDraft?: () => void): Promise<{ mediaId: string; count: number }> {
-    this.assertNewsPicInput(input.title, input.digest, input.mediaIds.length)
-    const push = (accessToken: string): Promise<WechatResponse> => this.request(
-      `/cgi-bin/draft/add?access_token=${encodeURIComponent(accessToken)}`,
-      {
-        method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ articles: buildNewsPicDraftArticles(input) })
-      }
-    )
-    let requestSent = false
-    try {
-      const token = await this.token()
-      beforeDraft?.()
-      requestSent = true
-      let payload = await push(token)
-      if (payload.errcode === 40001 || payload.errcode === 42001) {
-        this.tokenCache = null
-        requestSent = false
-        const refreshed = await this.token(true)
-        beforeDraft?.()
-        requestSent = true
-        payload = await push(refreshed)
-      }
-      if (payload.errcode) throw new WechatRejectedError(wechatErrorMessage(payload.errcode, payload.errmsg))
-      if (!payload.media_id) throw new WechatNewsPicUnknownError('小绿书请求已提交但未返回草稿标识，请到公众号后台核对后再重试')
-      return { mediaId: payload.media_id, count: input.mediaIds.length }
-    } catch (error) {
-      if (requestSent && !(error instanceof WechatRejectedError) && !(error instanceof WechatNewsPicUnknownError)) {
-        throw new WechatNewsPicUnknownError(`小绿书请求结果待确认，请到公众号后台核对：${errorMessage(error)}`)
-      }
-      throw error
-    }
   }
 
   /**

@@ -1,9 +1,9 @@
+import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { NumberInput } from '../components/NumberInput'
 import { LocalImageImport } from '../components/LocalImageImport'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { CheckCircle2, ClipboardList, CloudUpload, ExternalLink, FileUp, Images, KeyRound, Lightbulb, LoaderCircle, RotateCcw, Save, ScanSearch, Send, TestTube2, UploadCloud } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CheckCircle2, ClipboardList, CloudUpload, ExternalLink, FileUp, KeyRound, Lightbulb, LoaderCircle, RotateCcw, Save, ScanSearch, Send, TestTube2, UploadCloud } from 'lucide-react'
 import type { AccountProfileSummary, ArticleSummary, ArticleLayout, LayoutThemeInfo, DeliveryCheck, ProviderSummary, Publication, VisualAsset, WechatPublishChannel } from '../../../shared/contracts'
-import type { CardGroup } from '../../../shared/publish-cards'
 import { deliveryMismatch } from '../../../shared/publish-confirmation'
 import { previewHeadlines, snapshotPresentation } from '../../../shared/preview-layout'
 import { rememberPreview, usePublishingLayout } from '../hooks/usePublishingLayout'
@@ -37,7 +37,7 @@ const statusNames: Record<Publication['status'], { label: string; badge: string 
   failed: { label: '推送失败', badge: 'danger' }, unknown: { label: '结果待确认', badge: 'warning' }
 }
 
-export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focusArticleVersionId, requireLayoutChoice, currentAccount, showToast, hidden, platformTabs, onPreviewNewsPic }: {
+export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focusArticleVersionId, requireLayoutChoice, currentAccount, showToast }: {
   requireLayoutChoice?: boolean
   onNavigate(route: RouteId, params?: Record<string, string>, options?: { replace: boolean }): void
   focusArticleId?: string
@@ -45,9 +45,6 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
   focusArticleVersionId?: string
   currentAccount?: AccountProfileSummary
   showToast(toast: ToastState): void
-  hidden?: boolean
-  platformTabs?: ReactNode
-  onPreviewNewsPic?(group: CardGroup): void
 }): React.JSX.Element {
   const [channel, setChannel] = useState<WechatPublishChannel>()
   const [articles, setArticles] = useState<ArticleSummary[]>([])
@@ -118,27 +115,44 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
   }, [layouts, themes, article, articles])
   // 旧链接第一次打开仍按文章挑最近的稿件；一旦解析成功就固定稿号，刷新不能悄悄换稿。
   useEffect(() => {
-    if (hidden || !selectedLayout || (focusArticleId && focusLayoutId && focusArticleVersionId)) return
+    if (!selectedLayout || (focusArticleId && focusLayoutId && focusArticleVersionId)) return
     onNavigate('publishing', publishLayoutParams(selectedLayout), { replace: true })
-  }, [hidden, selectedLayout, focusArticleId, focusLayoutId, focusArticleVersionId, onNavigate])
+  }, [selectedLayout, focusArticleId, focusLayoutId, focusArticleVersionId, onNavigate])
+  // 仅记住同一篇当前正文内主动切换的稿件。取消导航或跨文章查看不会修改偏好。
+  const requestedLayout = useRef<ArticleLayout | undefined>(undefined)
+  useEffect(() => {
+    const requested = requestedLayout.current
+    requestedLayout.current = undefined
+    if (requested && requested.id === focusLayoutId && requested.articleId === focusArticleId) rememberPreview(requested)
+  }, [focusArticleId, focusLayoutId])
   const chooseLayout = async (id: string): Promise<void> => {
     const item = layouts?.find(layout => layout.id === id && layout.platform === 'wechat')
     if (!item) return
     try {
-      if (loaded) await flushForm()
-      if (item.articleVersionId === article?.currentVersionId) rememberPreview(item)
+      if (loaded && !formError) await flushForm()
+      requestedLayout.current = item.articleVersionId === article?.currentVersionId ? item : undefined
       onNavigate('publishing', publishLayoutParams(item))
     } catch (reason) { showToast({ type: 'error', message: errorMessage(reason) }) }
   }
   const coverAssets = (assets.articleId === article?.id ? assets.items : []).filter(asset => asset.kind === 'cover')
   const authorDefault = articles.find(item => item.id === article?.id)?.accountId === currentAccount?.id ? currentAccount?.name ?? '' : ''
-  const { form, loaded: formLoaded, error: formError, update, flushForm, reviewDigest, reviewTitle } = usePublishForm(selectedLayout ? article : undefined, channel?.appId ?? '', layoutId, authorDefault, formReloadKey)
+  const { form, loaded: formLoaded, saving: formSaving, error: formError, update, flushForm, reviewDigest, reviewTitle } = usePublishForm(selectedLayout ? article : undefined, channel?.appId ?? '', layoutId, authorDefault, formReloadKey)
   // 过期快照只读，避免将旧稿的交付信息误写到当前正文。
   const loaded = formLoaded && currentLayout
+  useLeaveGuard(Boolean(loaded && (formError || formSaving)), async () => {
+    if (!formError) {
+      try { await flushForm(); return true }
+      catch (reason) { showToast({ type: 'error', message: errorMessage(reason) }); return false }
+    }
+    return confirm({
+      title: '发布信息尚未保存', message: formError + '。离开会丢弃未保存的发布字段，包括摘要。取消可继续修改。',
+      confirmLabel: '放弃并继续', danger: true
+    })
+  })
   const draft = useWorkDraft(article?.id ?? '', article?.rawMarkdown ?? '', article?.currentVersionId ?? '')
   const saved = !draft.dirty && !draft.conflict && draft.status === 'saved'
   const preview = usePublishingLayout({
-    article, layouts, selected: selectedLayout, automatic, enabled: !hidden && saved && !article?.reviewCandidateOf,
+    article, layouts, selected: selectedLayout, automatic, enabled: saved && !article?.reviewCandidateOf,
     onSnapshot: layout => {
       rememberPreview(layout)
       setLayouts(current => current?.some(item => item.id === layout.id) ? current : [layout, ...(current ?? [])])
@@ -232,7 +246,7 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
   const returnToArticle = async () => {
     if (!article) return
     try {
-      if (loaded) await flushForm()
+      if (loaded && !formError) await flushForm()
       onNavigate('articles', { articleId: article.id })
     } catch (reason) { showToast({ type: 'error', message: errorMessage(reason) }) }
   }
@@ -307,16 +321,6 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
     await refresh()
     showToast({ type: result.status === 'published' ? 'success' : 'warning', message: result.status === 'published' ? `核对完成：已发表${result.publishedUrl ? ` ${result.publishedUrl}` : ''}` : result.errorMessage ?? '发表仍在公众号侧处理，稍后可再核对' })
   })
-  const previewNewsPic = () => perform(async () => {
-    if (!article || !onPreviewNewsPic || fieldIssue) return
-    await draft.flush()
-    await flushForm()
-    const group = await window.moliu.publishCards.fromArticleImages(article.id, article.currentVersionId)
-    const title = form.publishTitle?.trim() || (selectedLayout?.articleVersionId === article.currentVersionId ? selectedLayout.title : group.title)
-    group.title = title
-    group.forms['wechat-newspic'] = { ...group.forms['wechat-newspic'], title, digest: form.digest.trim() }
-    onPreviewNewsPic(group)
-  })
   const markPublished = async (publication: Publication): Promise<void> => {
     const url = urls[publication.id]?.trim(); if (!url) return
     await perform(async () => { await window.moliu.publishing.update({ id: publication.id, status: 'published', publishedUrl: url }); await refresh(); showToast({ type: 'success', message: '发布链接已记录' }) })
@@ -360,11 +364,10 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
     } catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
   }
 
-  return <div className="page publishing-page release-workspace" hidden={hidden}>
+  return <div className="page publishing-page release-workspace">
     {ConfirmPortal}
     <PageHeader
       title="发布管理"
-      tabs={platformTabs}
       actions={<>
         <PendingImport stage="publish-form" onCompleted={({ articleId, articleVersionId, layoutId }) => {
           onNavigate('publishing', { articleId, articleVersionId, layoutId })
@@ -482,11 +485,10 @@ export function PublishingPage({ onNavigate, focusArticleId, focusLayoutId, focu
             <button className="button ghost compact" disabled={fieldsDisabled} onClick={() => void copyBody('placeholders')}>复制正文，手动插图</button>
             {selectedCover && <a className="button ghost compact" href={selectedCover.url} download={selectedCover.fileName}>下载封面</a>}
             <button className="button ghost compact" disabled={fieldsDisabled || !selectedCover || !channelReady || channelEdited} onClick={() => void uploadCover()}><UploadCloud size={16} />上传封面</button>
-            <button className="button ghost compact" disabled={fieldsDisabled || fieldIssue || !onPreviewNewsPic || (!selectedCover && !article?.rawMarkdown.includes('moliu-asset://'))} onClick={() => void previewNewsPic()}><Images size={16} />预览小绿书</button>
           </div>
         </details>
         <button className="button secondary compact" disabled={fieldsDisabled} onClick={() => void exportHtml()}>导出 HTML</button>
-        <button className="button secondary compact" disabled={fieldsDisabled} onClick={() => void copyBody('wechat')}>复制图文（带格式）</button>
+        <button className="button secondary compact" disabled={fieldsDisabled} onClick={() => void copyBody('wechat')}>复制正文（带格式）</button>
         <button className="button primary compact" disabled={!canPush} onClick={() => void push()}><CloudUpload size={16} />推送草稿箱</button>
       </footer>}
     </section>

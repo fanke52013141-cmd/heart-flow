@@ -5,10 +5,8 @@ import { join } from 'node:path'
 import { AppDatabase } from '../src/main/database.js'
 import { ArticleLayoutService } from '../src/main/services/article-layout-service.js'
 import { WechatPublishService } from '../src/main/services/wechat-publish-service.js'
-import { PublishCardStore } from '../src/main/services/publish-card-store.js'
 import { adoptedArticleImages } from '../src/main/services/adopted-article-images.js'
 import { currentDigest, digestNeedsReview } from '../src/shared/publish-digest.js'
-import { createCardGroup, validPublishedUrl, type CardDelivery } from '../src/shared/publish-cards.js'
 import type { KeyStore } from '../src/main/security/key-store.js'
 import type { VisualAssetService } from '../src/main/services/visual-asset-service.js'
 
@@ -49,33 +47,6 @@ describe('交付前的版本与材料核对', () => {
     expect(digestNeedsReview(third, currentDigest(third, { digest: '旧版本备注' }))).toBe(true)
     expect(digestNeedsReview(third, { ...manual, digestVersionId: 'v3' })).toBe(false)
     expect(currentDigest(third, { ...manual, digest: '' }).digest).toBe('')
-  })
-
-  it('发布链接拒绝本地路径、空值及其他域名；导出目录单独保留', async () => {
-    let content: string | null = null
-    const store = new PublishCardStore('', { load: () => content, save: value => { content = value } })
-    const group = await store.save(groupWithImage())
-    const item: CardDelivery = { ...deliveryFor(group), platform: 'xiaohongshu', status: 'exported', reference: 'D:\\发布包' }
-    await store.recordDelivery(group.id, group.updatedAt, item)
-    for (const link of ['', 'D:\\发布包', '/home/user/exports', 'http://www.xiaohongshu.com/note', 'https://xiaohongshu.com.invalid/note', 'https://mp.weixin.qq.com/s/a']) {
-      expect(validPublishedUrl('xiaohongshu', link)).toBe(false)
-      await expect(store.resolveDelivery(group.id, item.id, 'published', link)).rejects.toThrow('HTTPS')
-    }
-    const url = 'https://www.xiaohongshu.com/explore/123'
-    expect((await store.resolveDelivery(group.id, item.id, 'published', url)).deliveries[0])
-      .toMatchObject({ status: 'published', url, reference: item.reference })
-  })
-
-  it('重建同来源小绿书卡片组也不能绕过待核对状态；确认未收到后允许再试', async () => {
-    let content: string | null = null
-    const store = new PublishCardStore('', { load: () => content, save: value => { content = value } })
-    const a = await store.save(groupWithImage())
-    const b = await store.save({ ...groupWithImage(), source: a.source })
-    const unknown = deliveryFor(a)
-    await store.recordDelivery(a.id, a.updatedAt, unknown)
-    await expect(store.recordDelivery(b.id, b.updatedAt, deliveryFor(b))).rejects.toThrow('待核对')
-    await store.resolveDelivery(a.id, unknown.id, 'failed', '草稿箱未收到')
-    expect((await store.recordDelivery(b.id, b.updatedAt, deliveryFor(b))).deliveries[0].status).toBe('unknown')
   })
 
   it('两个实例同时通过预检，写入前原子占位仍只允许一笔未确认请求', async () => {
@@ -162,17 +133,4 @@ describe('交付前的版本与材料核对', () => {
 
 function publisher(db: AppDatabase) {
   return new WechatPublishService(db, { readWechatPublishSecret: () => 'fake' } as unknown as KeyStore, {} as VisualAssetService, 'http://127.0.0.1:1')
-}
-
-function groupWithImage() {
-  const group = createCardGroup()
-  group.source = { articleId: crypto.randomUUID(), versionId: crypto.randomUUID() }
-  group.pages.push({ id: crypto.randomUUID(), title: '封面', text: '手动创建的卡片', type: 'cover' })
-  return group
-}
-
-function deliveryFor(group: ReturnType<typeof createCardGroup>): CardDelivery {
-  return { id: crypto.randomUUID(), platform: 'wechat-newspic', status: 'unknown', appId: 'wx-a',
-    createdAt: new Date().toISOString(), title: '测试', form: group.forms['wechat-newspic'],
-    pageIds: group.pages.map(item => item.id), groupUpdatedAt: group.updatedAt }
 }

@@ -3066,7 +3066,7 @@
 .layout-html img { border-radius: var(--radius-md); margin: 10px auto; }
 .layout-html blockquote { margin: 12px 0; padding: 8px 14px; border-left: 3px solid var(--border-strong); color: var(--text-secondary); background: var(--surface-subtle); border-radius: 0 var(--radius-md) var(--radius-md) 0; }
 
-/* 手机宽度预览（公众号/小红书） */
+/* 公众号手机宽度预览 */
 .layout-counters { display: flex; align-items: center; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
 .layout-device-wrap { display: flex; flex-direction: column; gap: var(--space-sm); align-items: center; }
 .layout-device-hint { display: inline-flex; align-items: center; gap: 5px; align-self: flex-start; }
@@ -3099,15 +3099,6 @@
 .layout-device .layout-html { border: none; border-radius: 0; padding: 0; background: transparent; }
 :root[data-theme="dark"] .layout-device { border-color: var(--border-strong); }
 .layout-device .layout-preview-frame { height: 720px; }
-.layout-plain-text {
-  margin: 0;
-  white-space: pre-wrap;
-  word-break: break-word;
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.75;
-  color: #1d1d1f;
-}
 
 /* ── 发布页 ── */
 .publish-channel, .publish-draft, .publication-log {

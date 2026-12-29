@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { electron } from './lib/electron-test.mjs'
@@ -38,7 +38,16 @@ try {
   await confirmation.waitFor({ state: 'hidden' })
   await backup.waitFor()
   if (!(await page.evaluate(id => window.moliu.accounts.get(id), account.id))) throw new Error('取消恢复后现有账号数据丢失')
-  console.log('Data page smoke passed: empty state, create, inspect and cancel restore')
+  const manifestPath = join(userDataDir, 'backups', await backup.locator('strong').innerText(), 'manifest.json')
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
+  manifest.imageChecksums['missing.png'] = 'a'.repeat(64)
+  await writeFile(manifestPath, JSON.stringify(manifest))
+  await backup.getByRole('button', { name: '检查', exact: true }).click()
+  await backup.getByRole('status').filter({ hasText: '备份缺少图片' }).waitFor({ timeout: 5000 })
+  if ((await backup.innerText()).includes('ENOENT')) throw new Error('默认显示了系统错误')
+  await backup.getByText('查看错误详情').click()
+  await backup.locator('details').getByText(/ENOENT/).waitFor()
+  console.log('Data page smoke passed: create, inspect, cancel restore, missing image guidance and details')
 } finally {
   await application.close()
   await rm(userDataDir, { recursive: true, force: true })

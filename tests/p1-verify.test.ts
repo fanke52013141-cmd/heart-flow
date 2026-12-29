@@ -74,9 +74,9 @@ describe('P1-2 微信兼容性修复', () => {
     expect(indented.html).toContain('　b')
   })
 
-  it('小红书平台跳过微信专属处理', () => {
-    const xhs = renderLayoutMarkdown(SRC, 'xiaohongshu', 'wechat-green')
-    expect(xhs.html).not.toContain('<span leaf="">')
-    expect(xhs.plainText).toContain('测试标题')
+  it('网页排版跳过微信专属处理', () => {
+    const web = renderLayoutMarkdown(SRC, 'web', 'wechat-green')
+    expect(web.html).not.toContain('<span leaf="">')
+    expect(web.plainText).toContain('测试标题')
   })
 })

@@ -11,6 +11,7 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
   const [stored, setStored] = useState<PublishFormDraft | null>(null)
   const [loadedId, setLoadedId] = useState('')
   const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
   const pending = useRef(Promise.resolve())
   const saveError = useRef('')
   const key = article ? [article.id, article.currentVersionId, layoutId, appId, reloadKey].join(':') : ''
@@ -25,6 +26,7 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
     let alive = true
     setError('')
     setLoadedId('')
+    setSaving(false)
     if (!article) { setStored(null); return }
     const id = article.id
     void pending.current.then(() => window.moliu.publishing.getForm(id)).then(saved => {
@@ -50,6 +52,7 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
     const next = { ...latest.current, ...patch, ...titleVersion, ...digestVersion, articleId: article.id, appId, layoutId }
     latest.current = next
     setStored(next)
+    setSaving(false)
     // 允许完整粘贴，留在编辑框中精简；超长值不交给 IPC，也不静默截断。
     if ((next.publishTitle?.trim().length ?? 0) > 32 || next.digest.length > 120) {
       saveError.current = next.digest.length > 120 ? '摘要超过 120 字，精简后才能保存' : '标题超长，精简后才能保存'
@@ -57,6 +60,7 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
       return true
     }
     setError('')
+    setSaving(true)
     pending.current = pending.current.then(async () => {
       await window.moliu.publishing.saveForm(next)
       if (active.current === key && latest.current === next) { saveError.current = ''; setError('') }
@@ -65,6 +69,8 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
         saveError.current = '发布信息暂存失败：' + errorMessage(reason)
         setError(saveError.current)
       }
+    }).finally(() => {
+      if (active.current === key && latest.current === next) setSaving(false)
     })
     return true
   }
@@ -82,5 +88,5 @@ export function usePublishForm(article: Article | undefined, appId: string, layo
   const reviewTitle = Boolean(article && loaded && form.publishTitle?.trim() && (
     form.publishTitleVersionId ? form.publishTitleVersionId !== article.currentVersionId : article.versionCount > 1
   ))
-  return { form, loaded, error, update, flushForm, reviewTitle, reviewDigest: Boolean(article && loaded && digestNeedsReview(article, form)) }
+  return { form, loaded, saving, error, update, flushForm, reviewTitle, reviewDigest: Boolean(article && loaded && digestNeedsReview(article, form)) }
 }

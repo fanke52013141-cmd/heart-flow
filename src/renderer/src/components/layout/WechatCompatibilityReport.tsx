@@ -68,7 +68,7 @@ export function WechatCompatibilityReport({ layout }: { layout: ArticleLayout })
           </>}
         </div>
         <dl>
-          <dt>复制图文</dt>
+          <dt>复制正文</dt>
           <dd>粘贴到公众号后台后，保存并重新打开草稿，核对图片和装饰。外部图片可先导入心流，或使用「复制正文，手动插图」。</dd>
           <dt>推送草稿箱</dt>
           <dd>通过公众号连接上传正文图片并核对封面。{localCount > 0 && `当前有 ${localCount} 张本地素材需要上传。`}

@@ -1,3 +1,4 @@
+import { useLeaveGuard } from '../hooks/useLeaveGuard'
 import { PageHeader } from '../components/PageHeader'
 import { NumberInput } from '../components/NumberInput'
 import { ModalBase } from '../components/ModalBase'
@@ -133,6 +134,7 @@ export function ProvidersPage({
   const formBaseline = useRef(JSON.stringify(emptyForm()))
   const formDirty = topHubSelected ? Boolean(topHubKey.trim())
     : JSON.stringify(form) !== formBaseline.current || Object.keys(paramsDrafts).length > 0
+  useLeaveGuard(formDirty, () => guardUnsavedForm('离开此页'))
   const guardUnsavedForm = async (action: string): Promise<boolean> => {
     if (saving || draftTesting || catalogLoading) return false
     if (!formDirty) return true

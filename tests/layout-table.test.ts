@@ -141,8 +141,8 @@ describe('真实表格排版', () => {
     expect(html).toMatch(/text-align:\s*right/i)
   })
 
-  it('小红书平台的表格不做微信增强', () => {
-    const { html } = renderLayoutMarkdown(dataTable, 'xiaohongshu', 'wechat-green')
+  it('通用网页的表格不做微信增强', () => {
+    const { html } = renderLayoutMarkdown(dataTable, 'web', 'wechat-green')
     expect(html).not.toContain('左右滑动')
   })
 })

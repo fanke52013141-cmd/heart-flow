@@ -3,8 +3,8 @@
  *
  * 以新手用户的方式驱动真实 Electron 应用：
  *   选文章 → 文章类型一键预设 → 主题下拉（最近使用置顶）→ 固定版式（品牌来源提示）
- *   → 暗色预览 → 组件预览断言 → 复制图文（toast 快捷出口）→ 导出长图/HTML
- *   → 发布页：渲染检测（真实隐藏窗口测量）→ 推送小绿书（导入图片 → mock 微信 API）
+ *   → 暗色预览 → 组件预览断言 → 复制正文（toast 快捷出口）→ 导出长图/HTML
+ *   → 发布页：渲染检测（真实隐藏窗口测量）→ 长文封面导入
  *   → 打开公众号后台（stub shell，断言 URL）。
  *
  * 与 smoke 的区别：这里以"发现问题"为目标——每步断言失败/渲染报错/文案不清都会记录；
@@ -23,8 +23,7 @@ const problems = []
 const note = (message) => { problems.push(message); console.log(`  ⚠ ${message}`) }
 const ok = (message) => console.log(`  ✓ ${message}`)
 
-// ── mock 微信 API：token / 永久素材 / 图床 URL / 草稿（图文+小绿书双形态）──
-let newspicSeen = null
+// ── 本地模拟公众号 API ──
 let addMaterialCalls = 0
 const server = createServer((req, res) => {
   if (req.url?.startsWith('/cgi-bin/token')) return res.end(JSON.stringify({ access_token: 'ux-token' }))
@@ -39,14 +38,8 @@ const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk })
     req.on('end', () => {
-      const data = JSON.parse(body)
-      const article = data.articles?.[0] ?? {}
-      if (article.article_type === 'newspic') {
-        newspicSeen = article
-        const list = article.image_info?.image_list ?? []
-        if (!list.length) return res.end(JSON.stringify({ errcode: 40007, errmsg: 'newspic without images' }))
-        return res.end(JSON.stringify({ media_id: 'newspic-smoke' }))
-      }
+      const article = JSON.parse(body).articles?.[0]
+      if (!article?.content) return res.end(JSON.stringify({ errcode: 40007, errmsg: 'missing article content' }))
       return res.end(JSON.stringify({ media_id: 'draft-smoke' }))
     })
     return
@@ -194,12 +187,12 @@ try {
   }
   await page.getByRole('button', { name: '切回浅色' }).first().click() // 回浅色，截图更可读
 
-  // 6. 复制图文 → toast + 快捷出口（失败时读取实际 toast 内容，便于归因）
+  // 6. 复制正文 → toast + 快捷出口（失败时读取实际 toast 内容，便于归因）
   await page.locator('.layout-more-actions > summary').click()
-  await page.getByRole('button', { name: '复制图文（带格式）' }).click()
-  const copied = await page.getByText('已复制图文，已准备').waitFor({ timeout: 6000 }).then(() => true).catch(async () => {
+  await page.getByRole('button', { name: '复制正文（带格式）' }).click()
+  const copied = await page.getByText('已复制正文，已准备').waitFor({ timeout: 6000 }).then(() => true).catch(async () => {
     const toast = await page.locator('.toast').last().textContent().catch(() => '(没有 toast)')
-    note(`复制图文：预期成功提示，实际 toast → ${toast?.trim()}`)
+    note(`复制正文：预期成功提示，实际 toast → ${toast?.trim()}`)
     return false
   })
   const toastAction = copied ? await page.getByRole('button', { name: '打开公众号后台' }).last().isVisible().catch(() => false) : false
@@ -253,44 +246,17 @@ try {
     await capture(page, { path: resolve(artifactDir, '06-渲染检测.png') })
   } else note('渲染检测：按钮处于禁用状态（排版稿未自动选中？）')
 
-  // 9. 小绿书：无图时应禁用；导入图片后可用并真实推送
-  await page.locator('.delivery-more-actions > summary').click()
-  const newsBtn = page.getByRole('button', { name: '预览小绿书' }).first()
-  if (await newsBtn.isDisabled()) ok('小绿书：无配图时按钮正确禁用')
-  else note('小绿书：无配图时按钮仍可点击')
-  await page.locator('.delivery-extra > summary').click()
+  // 9. 长文仍支持导入封面和带图复制。
+  await page.getByRole('button', { name: '导入自己的封面' }).waitFor()
   await page.getByRole('button', { name: '导入自己的封面' }).click().catch(() => {})
   const tinyPng = resolve(artifactDir, 'seed-image.png')
   const { writeFileSync } = await import('node:fs')
-  writeFileSync(tinyPng, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'))
-  await page.setInputFiles('input[type="file"][accept="image/png,image/jpeg"]', tinyPng)
-  // isEnabled 不等待：用轮询等导入完成后的按钮启用
-  const newsEnabled = await page.waitForFunction(() => {
-    const button = [...document.querySelectorAll('button')].find(item => item.textContent?.includes('预览小绿书'))
-    return button ? !button.disabled : false
-  }, { timeout: 10000 }).then(() => true).catch(() => false)
-  if (newsEnabled) ok('小绿书：导入图片后按钮启用')
-  else {
-    note('小绿书：导入图片后按钮仍禁用（或导入失败）')
-    const alert = await page.locator('[role="alert"]').last().textContent().catch(() => null)
-    if (alert) note(`小绿书：导入报错 → ${alert.trim()}`)
-  }
-  if (!(await page.locator('.delivery-more-actions').evaluate(el => el.open))) await page.locator('.delivery-more-actions > summary').click()
-  if (await newsBtn.isEnabled()) {
-    await newsBtn.click()
-    await page.getByRole('region', { name: '小绿书图片预览' }).waitFor()
-    await page.getByRole('button', { name: '推送小绿书草稿' }).click()
-    await page.getByRole('button', { name: '确认推送' }).click()
-    await page.getByText('小绿书已推送草稿箱').waitFor({ timeout: 20000 }).then(
-      () => ok('小绿书：真实推送成功（mock 微信 API）')
-    ).catch(async () => {
-      const err = await page.locator('.toast.error').last().textContent().catch(() => null)
-      note(`小绿书：推送未成功 → ${err ?? '（无错误提示）'}`)
-    })
-    if (newspicSeen) ok(`小绿书：请求体确认 article_type=newspic、${newspicSeen.image_info?.image_list?.length ?? 0} 张图`)
-    else note('小绿书：mock 服务器没有收到 newspic 请求')
-    await capture(page, { path: resolve(artifactDir, '07-小绿书推送.png') })
-  }
+  await page.locator('.release-cover input[type="file"]').setInputFiles(tinyPng)
+  await page.getByRole('img', { name: '将要交付的封面' }).waitFor({ timeout: 5000 }).then(
+    () => ok('长文封面：成功导入并显示')
+  ).catch(() => note('长文封面：导入后没有显示缩略图'))
+  await page.getByRole('button', { name: '复制正文（带格式）' }).waitFor()
+  await capture(page, { path: resolve(artifactDir, '07-长文封面.png') })
 
   // 10. 打开公众号后台（交付记录区）。清空上次 stub 记录，取当前页面上存在的那个按钮
   const openButtons = page.getByRole('button', { name: '打开公众号后台' })

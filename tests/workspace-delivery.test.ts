@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { z } from 'zod'
 import { handoffData, sectionIndex } from '../src/main/services/article-handoff.js'
 import { extractFactCandidates } from '../src/shared/fact-candidates.js'
 import { describe, expect, it, vi } from 'vitest'
@@ -195,6 +196,36 @@ describe('本地导出', () => {
 })
 
 describe('整库备份与恢复', () => {
+  it('历史图文数据经过重新打开和整库备份仍原样保留，公众号排版不改写旧稿', async () => {
+    const dataPath = tempDataDir('backup-legacy-layouts')
+    const path = join(dataPath, 'moliu.db')
+    const payload = JSON.stringify({ schemaVersion: 1, groups: [{ title: '历史卡片', deliveries: [{ platform: 'wechat-newspic' }] }] })
+    const seed = new AppDatabase(path)
+    const article = seed.getArticle(seedArticle(seed, '历史文章'))!
+    const legacy = seed.saveArticleLayout({
+      articleId: article.id, articleVersionId: article.currentVersionId, articleStatusSnapshot: 'draft',
+      platform: 'xiaohongshu', title: '原稿', html: '<p>原文</p>', plainText: '原文'
+    })
+    seed.settings.set('publish-card-groups', payload)
+    seed.close()
+    const live = new AppDatabase(path)
+    try {
+      const current = live.saveArticleLayout({
+        articleId: article.id, articleVersionId: article.currentVersionId, articleStatusSnapshot: 'draft',
+        platform: 'wechat', title: '公众号稿', html: '<p>新内容</p>', plainText: '新内容'
+      })
+      const backup = await new WorkspaceService(live, dataPath).createBackup()
+      const copy = new AppDatabase(join(backup.path, 'moliu.db'))
+      try {
+        for (const db of [live, copy]) {
+          expect(db.getArticleLayout(legacy.id)).toEqual(legacy)
+          expect(db.getArticleLayout(current.id)?.platform).toBe('wechat')
+          expect(db.settings.get('publish-card-groups', z.string(), '')).toBe(payload)
+        }
+      } finally { copy.close() }
+    } finally { live.close() }
+  })
+
   it('旧备份不能清除未知交付、核对历史或已收到的回执；相同或更多记录仍可恢复', async () => {
     const dataPath = tempDataDir('backup-delivery')
     const db = new AppDatabase(join(dataPath, 'moliu.db'))

@@ -115,14 +115,14 @@ describe('共享组件目录：只暴露真正可用的组合', () => {
     expect(sample.html).not.toContain('<h1')
     expect(hasBlockingViolation(validateWechatLayout(sample))).toBe(false)
   })
-  it.each(LAYOUT_RECIPES)('$name 在公众号、网页、小红书和纯文中保留信息', ({ markdown, id }) => {
+  it.each(LAYOUT_RECIPES)('$name 在公众号、网页和纯文中保留信息', ({ markdown, id }) => {
     const markers = {
       steps: ['写下容易误判的条件', '下次先验证这个条件'],
       timeline: ['周一', '整理易错题', '周日', '独立重做'],
       checklist: ['☑ 已核对原始数据', '☐ 待确认落款'],
       compare: ['抄写答案', '回顾错误', '重复原解法', '一周后独立复测']
     }[id]
-    for (const platform of ['wechat', 'web', 'xiaohongshu'] as const) {
+    for (const platform of ['wechat', 'web'] as const) {
       const o = renderLayoutMarkdown('# 组合样稿\n\n' + markdown, platform, 'modern')
       const text = load(o.html).text()
       for (const marker of markers) {

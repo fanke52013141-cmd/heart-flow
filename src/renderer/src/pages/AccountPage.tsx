@@ -1019,7 +1019,7 @@ function AccountPlatformsPanel({ account, onChanged, showToast }: {
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const platformPresets = ['微信公众号', '公众号 AppID', '小红书', '抖音', 'B站', '知乎', '视频号', '微博', '快手']
+  const platformPresets = ['微信公众号', '公众号 AppID', '抖音', 'B站', '知乎', '视频号', '微博', '快手']
 
   async function add(): Promise<void> {
     if (!handle.trim()) return

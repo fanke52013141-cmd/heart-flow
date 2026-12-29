@@ -23,6 +23,19 @@ appState.isQuitting = false
 let container: AppContainer | undefined
 /** 加载应用界面的窗口：生成事件只发给它们，不发给渲染检测的测量窗口和第三方登录窗口 */
 const appWindows = new Set<BrowserWindow>()
+const unsaved = new WeakSet<BrowserWindow>()
+ipcMain.on('app:unsaved', (event, dirty) => {
+  const win = BrowserWindow.fromWebContents(event.sender)
+  if (!win || !appWindows.has(win)) return
+  if (dirty === true) unsaved.add(win)
+  else unsaved.delete(win)
+})
+function allowDiscard(win: BrowserWindow): boolean {
+  return dialog.showMessageBoxSync(win, {
+    type: 'warning', message: '当前页面有未保存的修改，离开会丢失这些内容。',
+    buttons: ['继续编辑', '放弃并离开'], defaultId: 0, cancelId: 0
+  }) === 1
+}
 
 function getPrimaryWindow(): BrowserWindow | undefined {
   for (const window of appWindows) {
@@ -106,6 +119,10 @@ function createWindow(): void {
   window.on('close', (event) => {
     trayController.handleWindowClose(event, window)
   })
+  window.webContents.on('will-prevent-unload', event => {
+    if (unsaved.has(window) && (appState.isQuitting || allowDiscard(window))) event.preventDefault()
+  })
+  window.webContents.on('did-navigate', () => unsaved.delete(window))
   window.on('closed', () => appWindows.delete(window))
 
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -198,6 +215,9 @@ app.on('window-all-closed', () => {
 let diagnosticsFlushed = false
 app.on('before-quit', (event) => {
   if (diagnosticsFlushed) return
+  for (const win of appWindows) {
+    if (unsaved.has(win) && !allowDiscard(win)) { event.preventDefault(); return }
+  }
   appState.isQuitting = true
   stopBuildUpdateWatcher()
   trayController.dispose()

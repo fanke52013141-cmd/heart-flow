@@ -156,12 +156,8 @@ describe('P2 版式组件', () => {
     })
   })
 
-  describe('小红书平台不受影响', () => {
-    it('组件语法不生效（降级为纯文本）', () => {
-      const { html } = renderLayoutMarkdown('# T\n\n::: lead 判断\n:::\n\n正文', 'xiaohongshu', 'wechat-green')
-      expect(html).not.toContain('· · ·')
-      expect(html).toContain('判断')
-    })
+  it('停用的平台不能继续生成图文快照', () => {
+    expect(() => renderLayoutMarkdown('# T\n\n正文', 'xiaohongshu', 'wechat-green')).toThrow('已停用')
   })
 
   describe('阶段三新增组件', () => {

@@ -1010,6 +1010,7 @@ export interface EditVisualAssetInput {
 }
 /** 渲染层直接上传文件内容（沙箱下拿不到本地路径） */
 export interface ImportVisualAssetDataInput { packId: string; kind: VisualAssetKind; slot?: number; prompt: string; fileName: string; data: ArrayBuffer }
+/** 历史快照仍可能包含已下线的平台，读取时保留原值。 */
 export type LayoutPlatform = 'wechat' | 'xiaohongshu' | 'web'
 /** 排版平台合规校验的一条结果。error 会在推送前硬拦截，warn 仅提示 */
 export interface LayoutViolation {
@@ -1045,6 +1046,8 @@ export interface LayoutStructureSnapshot {
 export interface ArticleLayout { id: string; articleId: string; articleVersionId: string; articleStatusSnapshot: ArticleStatus; platform: LayoutPlatform; title: string; html: string; plainText: string; themeId?: string; layoutVersionId?: string; layoutConfigSnapshot?: { themeId: string; customCss?: string; styleConfig?: LayoutStyleConfig; plan?: LayoutPlan; structure?: LayoutStructureSnapshot }; renderEngineVersion?: string; importSource?: ContentImportSource; createdAt: string }
 /** 生成排版稿的返回值：附带平台合规校验结果，供界面提示 */
 export type CreateArticleLayoutResult = ArticleLayout & { violations?: LayoutViolation[] }
+/** 桌面应用只创建公众号长文，存量记录仍按原平台读取。 */
+export type CreateWechatLayoutInput = CreateArticleLayoutInput & { platform: 'wechat' }
 export interface CreateArticleLayoutInput {
   articleId: string
   platform: LayoutPlatform
@@ -1414,7 +1417,6 @@ export interface PickedImportFile {
 }
 
 export interface MoliuApi {
-  publishCards: import('./publish-cards.js').PublishCardsApi
   imports: {
     listPending(stage: PendingImportStage): Promise<PendingImportDraft[]>
     completePending(input: CompletePendingImport): Promise<CompletedPendingImport>
@@ -1435,6 +1437,7 @@ export interface MoliuApi {
     readDiagnostics(operation?: string): Promise<import('./diagnostics.js').DiagnosticReport>
     exportDiagnostics(operation?: string): Promise<boolean>
     reportRendererError(): Promise<string>
+    setUnsaved?(dirty: boolean): void
     bootstrap(): Promise<AppBootstrap>
     getDataPath(): Promise<string>
     /** 受控打开系统浏览器：主进程只放行 http/https，渲染层不自建窗口 */
@@ -1442,8 +1445,8 @@ export interface MoliuApi {
     /** 导出成品到本地：Markdown 或图片内嵌的单文件 HTML，离线可读 */
     exportArticle(input: ArticleExportInput): Promise<ArticleExportResult>
     exportLayout(input: { layoutId: string; targetDir?: string }): Promise<LocalFileResult>
-    /** 默认导出单张 375px 长图；小红书 pages 模式返回独立图文包目录和分页数。 */
-    exportLayoutImage(input: { layoutId: string; targetDir?: string; mode?: 'long' | 'pages' }): Promise<LocalFileResult & { pageCount?: number }>
+    /** 导出已保存排版稿的单张 375px 长图。 */
+    exportLayoutImage(input: { layoutId: string; targetDir?: string; mode?: 'long' }): Promise<LocalFileResult>
     exportLayoutPreset(input: Omit<LayoutPresetPackage, 'format' | 'schemaVersion' | 'exportedAt'>): Promise<LocalFileResult>
     importLayoutPreset(): Promise<LayoutPresetPackage | null>
     /** 整库备份：数据库快照 + 图片目录 + 校验清单 */
@@ -1675,24 +1678,24 @@ export interface MoliuApi {
      * 实时预览渲染。与正式排版调用同一个 renderLayoutMarkdown，
      * 因此预览所见即最终发布所得。不落库——预览是高频调用。
      */
-    renderPreview(input: { articleId?: string; markdown: string; platform?: LayoutPlatform; themeId?: string }): Promise<CreateArticleLayoutResult>
-    create(input: CreateArticleLayoutInput): Promise<CreateArticleLayoutResult>
+    renderPreview(input: { articleId?: string; markdown: string; platform?: 'wechat'; themeId?: string }): Promise<CreateArticleLayoutResult>
+    create(input: CreateWechatLayoutInput): Promise<CreateArticleLayoutResult>
     /** 生成 AI 排版方案（轻编排）：配图插入点 + 推荐模板 + 导读/互动语 */
-    generatePlan(input: GenerateLayoutPlanInput): Promise<GenerateLayoutPlanResult>
-    getAccountDefault(accountId: string, platform: LayoutPlatform): Promise<AccountLayoutVersion | null>
-    listAccountVersions(accountId: string, platform: LayoutPlatform): Promise<AccountLayoutVersion[]>
-    setAccountDefault(input: SetAccountLayoutDefaultInput): Promise<AccountLayoutVersion>
-    getAccountDraft(accountId: string, platform: LayoutPlatform): Promise<AccountLayoutDraft | null>
-    saveAccountDraft(input: SaveAccountLayoutDraftInput): Promise<AccountLayoutDraft>
+    generatePlan(input: GenerateLayoutPlanInput & { platform?: 'wechat' }): Promise<GenerateLayoutPlanResult>
+    getAccountDefault(accountId: string, platform: 'wechat'): Promise<AccountLayoutVersion | null>
+    listAccountVersions(accountId: string, platform: 'wechat'): Promise<AccountLayoutVersion[]>
+    setAccountDefault(input: SetAccountLayoutDefaultInput & { platform: 'wechat' }): Promise<AccountLayoutVersion>
+    getAccountDraft(accountId: string, platform: 'wechat'): Promise<AccountLayoutDraft | null>
+    saveAccountDraft(input: SaveAccountLayoutDraftInput & { platform: 'wechat' }): Promise<AccountLayoutDraft>
     listAccountTemplates(accountId: string): Promise<AccountLayoutTemplate[]>
     listCollections(articleId: string): Promise<{ collections: LayoutCollection[]; selectedId: string | null }>
     saveCollection(input: { articleId: string; collectionId?: string; name: string; templateId: string | null }): Promise<LayoutCollection>
     assignCollection(articleId: string, collectionId: string | null): Promise<void>
     saveAccountTemplate(input: SaveAccountLayoutTemplateInput): Promise<AccountLayoutTemplate>
     removeAccountTemplate(accountId: string, id: string, expectedRevision: number): Promise<void>
-    activateAccountDraft(accountId: string, platform: LayoutPlatform, revision: number): Promise<AccountLayoutVersion>
-    previewSample(input: LayoutPreviewSampleInput): Promise<LayoutPreviewResult>
-    previewArticle(input: CreateArticleLayoutInput): Promise<LayoutPreviewResult>
+    activateAccountDraft(accountId: string, platform: 'wechat', revision: number): Promise<AccountLayoutVersion>
+    previewSample(input: LayoutPreviewSampleInput & { platform: 'wechat' }): Promise<LayoutPreviewResult>
+    previewArticle(input: CreateWechatLayoutInput): Promise<LayoutPreviewResult>
     /** 渲染级检测（阶段四）：隐藏窗口真实测量溢出/叠字。推送前主进程也会自动执行 */
     renderCheck(layoutId: string): Promise<import('./render-measure.js').LayoutRenderIssue[]>
     checkWechatOutput(layoutId: string): Promise<LayoutViolation[]>

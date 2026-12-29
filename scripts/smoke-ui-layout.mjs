@@ -89,7 +89,7 @@ try {
   await page.locator('.home-board-list').getByText('演示稿：一次清楚的创作流程').waitFor()
   await page.waitForFunction(() => document.querySelectorAll('.home-board-list article').length === 1)
   assert.equal(await page.locator('.home-board-list article').count(), 1, 'Board searches persisted summaries')
-  for (const [route, name] of [['frameworks','编辑模板'],['materials','导入文字 / 研究报告'],['articles','导入现成稿']]) {
+  for (const [route, name] of [['frameworks','编辑模板'],['materials','添加文字摘录'],['articles','导入现成稿']]) {
     await page.goto(`http://127.0.0.1:5176/?ui-fixtures=1#/${route}`)
     if (route === 'articles') {
       // 2026-11-06 审查：两个导入入口合并为「导入 ▾」菜单（summary 不暴露 button role，用 locator）
@@ -250,8 +250,8 @@ try {
   await page.screenshot({animations:'disabled',path:resolve(evidence,'import-topic-960.png')})
   await page.keyboard.press('Escape')
   await page.goto('http://127.0.0.1:5176/?ui-fixtures=1#/materials')
-  await page.getByRole('button', {name:'导入文字 / 研究报告'}).click()
-  const materialDialog = page.getByRole('dialog', {name:'添加文字素材'})
+  await page.getByRole('button', {name:'添加文字摘录'}).click()
+  const materialDialog = page.getByRole('dialog', {name:'添加文字摘录'})
   await materialDialog.getByLabel('标题').fill('短窗口素材')
   await materialDialog.getByLabel('摘要 / 摘录').fill('用于检查表单输入')
   const materialGeometry = await materialDialog.evaluate(el => {
@@ -550,7 +550,7 @@ try {
     await page.locator('.layout-version-item').first().click()
     await page.locator('iframe[title="公众号排版预览"]').waitFor()
     await page.getByText('选择文章', {exact:true}).waitFor()
-    await page.getByText('发布平台', {exact:true}).waitFor()
+    assert.equal(await page.locator('.layout-platform-field').count(), 0)
     await page.getByText('排版模板', {exact:true}).waitFor()
     await page.getByRole('button', {name:'文章',exact:true}).click()
     await page.getByRole('listbox').waitFor()
@@ -582,9 +582,11 @@ try {
       await page.locator('.layout-version-item').first().click()
       await page.locator('iframe[title="公众号排版预览"]').waitFor()
     }
+    await page.getByRole('button', {name:'导出长图', exact:true}).waitFor()
+    assert.equal(await page.getByRole('button', {name:'导出分页图'}).count(), 0)
     await more.locator('summary').focus()
     await page.keyboard.press('Enter')
-    await more.getByRole('button', {name:'复制图文（带格式）'}).waitFor()
+    await more.getByRole('button', {name:'复制正文（带格式）'}).waitFor()
     await page.keyboard.press('Escape')
     assert.equal(await more.evaluate(el => el.open), false, 'Escape closes layout actions')
     await page.locator('.layout-preview-info > summary').click()
@@ -638,7 +640,10 @@ try {
     const menu = page.locator('.delivery-more-actions')
     await menu.locator('summary').focus()
     await page.keyboard.press('Enter')
-    await menu.getByRole('button', {name:'预览小绿书'}).waitFor()
+    await menu.getByRole('button', {name:'复制正文，手动插图'}).waitFor()
+    await menu.getByRole('button', {name:'上传封面'}).waitFor()
+    assert.equal(await page.getByRole('group', {name:'发布形式'}).count(), 0)
+    assert.equal(await page.getByRole('button', {name:/小红书|小绿书|卡片组/}).count(), 0)
     await page.keyboard.press('Escape')
     assert.equal(await menu.evaluate(el => el.open), false, 'Escape closes delivery actions')
     assert.equal(await menu.locator('summary').evaluate(el => el === document.activeElement), true, 'Delivery menu restores focus')
@@ -654,7 +659,7 @@ try {
   assert.match(await page.locator('.article-markdown-editor').inputValue(), /^# 未命名文章/)
   assert.equal(await page.evaluate(() => localStorage.getItem('moliu:first-creation-guide:v1')), 'done', 'First-creation choice persists')
   assert.deepEqual(errors, [])
-  console.log('UI layout smoke passed: 14 routes × 4 sizes, article drawer/focus, scroll-frame dialogs, prompt model binding, manual override, dropdown boundaries and route scroll reset')
+  console.log('UI layout smoke passed: ' + Object.keys(routes).length + ' routes × 4 sizes, article drawer/focus, scroll-frame dialogs, prompt model binding, manual override, dropdown boundaries and route scroll reset')
 } finally {
   await browser?.close()
   server.kill()

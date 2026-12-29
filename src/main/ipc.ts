@@ -27,7 +27,6 @@ import {
 import type { AppContainer } from './composition-root.js'
 import { coordinateBackupRestore } from './services/restore-coordinator.js'
 import { registerPublishingIpc } from './ipc-publishing.js'
-import { registerPublishCardsIpc } from './ipc-publish-cards.js'
 import { registerImportsIpc } from './ipc-imports.js'
 import { registerSettingsIpc } from './ipc-settings.js'
 import { getBuiltinPromptProtocol } from './gateway/prompt-registry.js'
@@ -185,7 +184,7 @@ const articleLayoutInputSchema = z.object({
   articleId: z.string().uuid(),
   expectedArticleVersionId: z.string().uuid().optional(),
   expectedLayoutVersionId: z.string().uuid().nullable().optional(),
-  platform: z.enum(['wechat', 'xiaohongshu', 'web']),
+  platform: z.literal('wechat'),
   themeId: z.string().trim().min(1).max(60).optional(),
   customCss: z.string().max(20_000).optional(),
   styleConfig: layoutStyleConfigSchema.optional(),
@@ -303,7 +302,7 @@ export function registerIpc(container: AppContainer): void {
     return workspace.exportLayout(input)
   })
   handle('app:export-layout-image', (_event, raw: unknown) => {
-    const input = z.object({ layoutId: z.string().uuid(), targetDir: z.string().min(1).max(1_000).optional(), mode: z.enum(['long', 'pages']).optional() }).parse(raw)
+    const input = z.object({ layoutId: z.string().uuid(), targetDir: z.string().min(1).max(1_000).optional(), mode: z.literal('long').optional() }).parse(raw)
     return workspace.exportLayoutLongImage(input)
   })
   handle('app:export-layout-preset', (_event, raw: unknown) => workspace.exportLayoutPreset(makeLayoutPreset(raw)))
@@ -1167,20 +1166,19 @@ export function registerIpc(container: AppContainer): void {
     const input=z.object({
       articleId:z.string().uuid().optional(),
       markdown:z.string().max(200_000),
-      platform:z.enum(['wechat','xiaohongshu','web']).default('wechat'),
+      platform:z.literal('wechat').default('wechat'),
       themeId:z.string().trim().min(1).max(60).optional()
     }).parse(raw)
     return articleLayoutService.previewMarkdown(input)
   })
   // 发布相关 IPC 由独立模块注册（远端提交已重构为 registerPublishingIpc）
   registerPublishingIpc(handle, database, keyStore, wechatPublishService)
-  registerPublishCardsIpc(handle, container)
   // 应用设置：文本参考单价、各环节默认模型
   registerSettingsIpc(handle, database, modelRoutes)
   // 外部内容导入：文件读取与解析留在主进程，renderer 只拿预览与结果
   registerImportsIpc(handle, contentImport)
   handle('layouts:preview-sample',(_e,raw:unknown)=>{
-    const input=z.object({platform:z.enum(['wechat','xiaohongshu','web']),themeId:z.string().trim().min(1).max(60).optional(),customCss:z.string().max(20_000).optional(),styleConfig:layoutStyleConfigSchema.optional(),sampleId:z.enum(WECHAT_LAYOUT_SAMPLE_OPTIONS.map(sample => sample.value)).optional()}).parse(raw)
+    const input=z.object({platform:z.literal('wechat'),themeId:z.string().trim().min(1).max(60).optional(),customCss:z.string().max(20_000).optional(),styleConfig:layoutStyleConfigSchema.optional(),sampleId:z.enum(WECHAT_LAYOUT_SAMPLE_OPTIONS.map(sample => sample.value)).optional()}).parse(raw)
     if(input.themeId&&input.themeId!=='custom'&&!listLayoutThemes().some((theme)=>theme.id===input.themeId))throw new Error('排版主题不存在')
     return articleLayoutService.previewSample(input)
   })
@@ -1202,9 +1200,9 @@ export function registerIpc(container: AppContainer): void {
     const warnings = structure?.version === 1 ? structure.warnings ?? [] : []
     return [...warnings, ...validateWechatLayout(layout)]
   })
-  handle('layouts:account-default:get',(_e,accountId:string,platform:unknown)=>database.getAccountLayoutDefault(requireId(accountId),z.enum(['wechat','xiaohongshu','web']).parse(platform)))
-  handle('layouts:account-versions:list',(_e,accountId:string,platform:unknown)=>database.listAccountLayoutVersions(requireId(accountId),z.enum(['wechat','xiaohongshu','web']).parse(platform)))
-  handle('layouts:account-draft:get',(_e,accountId:string,platform:unknown)=>database.getAccountLayoutDraft(requireId(accountId),z.enum(['wechat','xiaohongshu','web']).parse(platform)))
+  handle('layouts:account-default:get',(_e,accountId:string,platform:unknown)=>database.getAccountLayoutDefault(requireId(accountId),z.literal('wechat').parse(platform)))
+  handle('layouts:account-versions:list',(_e,accountId:string,platform:unknown)=>database.listAccountLayoutVersions(requireId(accountId),z.literal('wechat').parse(platform)))
+  handle('layouts:account-draft:get',(_e,accountId:string,platform:unknown)=>database.getAccountLayoutDraft(requireId(accountId),z.literal('wechat').parse(platform)))
   handle('layouts:account-templates:list', (_event, accountId: string) => database.accountLayoutTemplates.list(requireId(accountId)))
   const collectionAccount = (articleId: string): string => {
     const accountId = database.getArticle(articleId)?.accountId
@@ -1237,13 +1235,13 @@ export function registerIpc(container: AppContainer): void {
   handle('layouts:account-templates:remove', (_event, accountId: string, id: string, expectedRevision: unknown) =>
     database.accountLayoutTemplates.remove(requireId(accountId), requireId(id), z.number().int().min(1).parse(expectedRevision)))
   handle('layouts:account-draft:save',(_e,raw:unknown)=>{
-    const input=z.object({accountId:z.string().uuid(),platform:z.enum(['wechat','xiaohongshu','web']),themeId:z.string().trim().min(1).max(60),styleConfig:layoutStyleConfigSchema,customCss:z.string().max(20_000).optional(),baseVersionId:z.string().uuid().nullable(),expectedRevision:z.number().int().min(0)}).parse(raw)
+    const input=z.object({accountId:z.string().uuid(),platform:z.literal('wechat'),themeId:z.string().trim().min(1).max(60),styleConfig:layoutStyleConfigSchema,customCss:z.string().max(20_000).optional(),baseVersionId:z.string().uuid().nullable(),expectedRevision:z.number().int().min(0)}).parse(raw)
     if(input.themeId!=='custom'&&!listLayoutThemes().some((theme)=>theme.id===input.themeId))throw new Error('排版主题不存在')
     return database.saveAccountLayoutDraft(input)
   })
-  handle('layouts:account-draft:activate',(_e,accountId:string,platform:unknown,revision:unknown)=>database.activateAccountLayoutDraft(requireId(accountId),z.enum(['wechat','xiaohongshu','web']).parse(platform),z.number().int().min(1).parse(revision)))
+  handle('layouts:account-draft:activate',(_e,accountId:string,platform:unknown,revision:unknown)=>database.activateAccountLayoutDraft(requireId(accountId),z.literal('wechat').parse(platform),z.number().int().min(1).parse(revision)))
   handle('layouts:account-default:set',(_e,raw:unknown)=>{
-    const input=z.object({accountId:z.string().uuid(),platform:z.enum(['wechat','xiaohongshu','web']),themeId:z.string().trim().min(1).max(60),customCss:z.string().max(20_000).optional(),styleConfig:layoutStyleConfigSchema.optional(),expectedVersionId:z.string().uuid().nullable().optional()}).parse(raw)
+    const input=z.object({accountId:z.string().uuid(),platform:z.literal('wechat'),themeId:z.string().trim().min(1).max(60),customCss:z.string().max(20_000).optional(),styleConfig:layoutStyleConfigSchema.optional(),expectedVersionId:z.string().uuid().nullable().optional()}).parse(raw)
     if(input.themeId!=='custom'&&!listLayoutThemes().some((theme)=>theme.id===input.themeId))throw new Error('排版主题不存在')
     return database.setAccountLayoutDefault(input)
   })
@@ -1263,7 +1261,7 @@ export function registerIpc(container: AppContainer): void {
   handle('layouts:plan',(event,raw:unknown)=>{
     const input = z.object({
       articleId: z.string().uuid(), expectedArticleVersionId: z.string().uuid().optional(),
-      platform: z.enum(['wechat', 'web']).optional(),
+      platform: z.literal('wechat').optional(),
       providerId: providerIdSchema, model: z.string().trim().min(1).max(160),
       userThemeId: z.string().trim().min(1).max(60).optional(), useSkill: z.boolean().optional(),
       semanticOnly: z.boolean().optional(),

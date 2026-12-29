@@ -111,8 +111,8 @@ try {
 
   // F12：一键复制带格式正文，供直接粘贴进公众号编辑器
   await page.locator('.layout-more-actions > summary').click()
-  await page.getByRole('button', { name: '复制图文（带格式）' }).click()
-  await page.getByText('已复制图文，已准备 0 张本地图片，请粘贴后核对').waitFor()
+  await page.getByRole('button', { name: '复制正文（带格式）' }).click()
+  await page.getByText('已复制正文，已准备 0 张本地图片，请粘贴后核对').waitFor()
 
   // 验收任务 7：两篇同名文章要能分辨，切过去后预览不能还是另一篇
   await page.waitForTimeout(1_200)

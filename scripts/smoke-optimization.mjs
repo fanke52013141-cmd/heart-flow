@@ -43,6 +43,16 @@ try {
   await page.getByRole('button', { name: '退出专注写作', exact: true }).click()
   assert.equal(await page.locator('.sidebar').isVisible(), true)
   const layout = await page.evaluate(async id => window.moliu.layouts.create({ articleId: id, platform: 'wechat' }), old.id)
+  // 单张长图和内嵌图片的 HTML 仍可从同一份长文排版快照导出。
+  const exports = await page.evaluate(async ({ layoutId, targetDir }) => ({
+    png: await window.moliu.app.exportLayoutImage({ layoutId, targetDir }),
+    html: await window.moliu.app.exportLayout({ layoutId, targetDir })
+  }), { layoutId: layout.id, targetDir: root })
+  const png = await readFile(exports.png.path)
+  assert.equal(png.toString('ascii', 1, 4), 'PNG')
+  assert.equal(png.readUInt32BE(16), 375)
+  assert.ok(png.readUInt32BE(20) >= 200)
+  assert.match(await readFile(exports.html.path, 'utf8'), /data:image\/png;base64,/)
   await page.evaluate(id => { location.hash = `/layouts?articleId=${id}` }, old.id)
   await page.getByLabel('文章', { exact: true }).filter({ hasText: '很久以前的文章' }).waitFor()
   await page.getByRole('button', { name: '查看已保存排版稿' }).click()
@@ -94,7 +104,7 @@ try {
   assert.equal(manifest.credentialsIncluded, false)
   assert.ok(manifest.images >= 2)
   assert.equal(errors.length, 0, errors.join('\n'))
-  console.log('Optimization smoke passed: old article beyond 500, no-AI inline and cover import, focus/split/940px, image placeholders, unknown resolution, full text tail evidence, Word worker, external portable backup; no renderer errors')
+  console.log('Optimization smoke passed: old article beyond 500, no-AI inline and cover import, 375px PNG and embedded HTML, focus/split/940px, image placeholders, unknown resolution, full text tail evidence, Word worker, external portable backup; no renderer errors')
 } finally {
   await app.close()
   for (const directory of [root, external]) {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -48,7 +50,6 @@ try {
     const foreign = await layouts.create({ articleId: other.id, platform: 'wechat' })
     const article = await create('公考报名须知')
     const articleId = article.id
-    const web = await layouts.create({ articleId, platform: 'web' })
     const first = await layouts.create({ articleId, platform: 'wechat', themeId: 'tech-blue',
       styleConfig: { brandHeaderText: '科技蓝 · 考前提醒', brandFooterText: '蓝稿专属页脚：带齐证件' } })
     const second = await layouts.create({ articleId, platform: 'wechat', themeId: 'forest',
@@ -67,8 +68,17 @@ try {
     await publishing.saveForm({ articleId, layoutId: second.id, appId: 'wx-local-handoff',
       author: '本地测试', digest: '', coverAssetId: '', thumbMediaId: 'thumb-local', contentSourceUrl: '' })
     return { articleId, articleVersionId: article.currentVersionId, first: first.id, second: second.id,
-      web: web.id, other: foreign.id, firstHtml: first.html }
+      other: foreign.id, firstHtml: first.html }
   })
+  // 旧平台快照只能来自存量库，直接在测试库放入两份，避免依赖已经停用的创建入口。
+  const db = new DatabaseSync(join(root, 'moliu.db'))
+  const retired = ['xiaohongshu', 'web'].map(platform => ({ platform, id: randomUUID() }))
+  try {
+    const insert = db.prepare(`INSERT INTO article_layouts
+      (id, article_id, article_version_id, article_status_snapshot, platform, title, html, plain_text, created_at)
+      VALUES (?, ?, ?, 'draft', ?, '旧平台历史稿', '<p>旧稿</p>', '旧稿', ?)`)
+    for (const { id, platform } of retired) insert.run(id, seed.articleId, seed.articleVersionId, platform, new Date().toISOString())
+  } finally { db.close() }
   const snap = name => capture(page, { path: join(output, name + '.png') })
   const button = name => page.getByRole('button', { name, exact: true })
   const push = page.locator('#publish-preflight > footer').getByRole('button', { name: '推送草稿箱', exact: true })
@@ -91,6 +101,8 @@ try {
   await button('文章排版').click()
   await page.locator('iframe[title="公众号实时预览"]').waitFor()
   assert.equal(await button('去发布').count(), 0, '不能把实时预览下方的旧稿冒充预览交付')
+  assert.equal(await page.locator('.layout-platform-field').count(), 0)
+  assert.equal(await page.locator('.layout-version-item').count(), 2, '同一文章仅显示公众号排版稿')
   await page.locator('.layout-version-item').filter({ hasText: '科技蓝' }).click()
   await page.frameLocator('iframe[title="公众号排版预览"]').getByText('蓝稿专属页脚', { exact: false }).first().waitFor()
   await snap('01-选中的蓝稿')
@@ -113,9 +125,27 @@ try {
   await first()
   await page.reload({ waitUntil: 'domcontentloaded' })
   await first()
-  await button('小红书').click()
-  await page.locator('.card-workspace:visible').waitFor()
-  await button('公众号长文').click()
+  assert.equal(await page.getByRole('group', { name: '发布形式' }).count(), 0)
+  assert.equal(await page.evaluate(() => 'publishCards' in window.moliu), false)
+  for (const { platform, id } of retired) {
+    await assert.rejects(page.evaluate(input => window.moliu.layouts.create(input), { articleId: seed.articleId, platform }))
+    assert.equal(options.some(label => label.includes(id.slice(0, 8).toUpperCase())), false)
+  }
+  await assert.rejects(page.evaluate(layoutId => window.moliu.app.exportLayoutImage({ layoutId, mode: 'pages' }), seed.first))
+  for (const platform of ['xiaohongshu', 'wechat-newspic']) {
+    await go({ ...route, platform, cardIntent: 'article' })
+    await page.waitForFunction(() => !/platform=|cardIntent=/.test(location.hash))
+    await first()
+    assert.equal(await page.locator('.card-workspace').count(), 0)
+    assert.equal(await page.getByRole('button', { name: /小红书|小绿书|卡片组/ }).count(), 0)
+    await go({ articleId: seed.articleId, platform })
+    await page.getByText('请先选择要交付的公众号排版稿', { exact: true }).waitFor()
+    assert.equal(await view.count(), 0)
+    assert.equal(await push.count(), 0)
+    assert.equal(await page.evaluate(id => window.moliu.layouts.list(id).then(items => items.length), seed.articleId), 4)
+  }
+  assert.equal(requests.length, 0)
+  await go(route)
   await first()
   await push.click()
   await page.locator('.publication-row').filter({ hasText: '公考报名须知' }).waitFor()
@@ -127,6 +157,8 @@ try {
   assert.equal(record.snapshot.html, seed.firstHtml)
   assert.equal(requests.length, 1)
   assert.equal(requests[0].content, seed.firstHtml)
+  assert.equal(requests[0].image_info, undefined)
+  assert.notEqual(requests[0].article_type, 'newspic')
   assert.doesNotMatch(requests[0].content, /绿稿专属页脚/)
   assert.match(requests[0].content, /蓝稿专属页脚/)
   await first()
@@ -141,7 +173,7 @@ try {
   await page.frameLocator('iframe[title="公众号排版预览"]').getByText('蓝稿专属页脚', { exact: false }).first().waitFor()
   await button('发布管理').click()
   await first()
-  for (const [patch, reason] of [[{ layoutId: seed.web }, '不是公众号稿'], [{ layoutId: seed.other }, '不属于当前文章'],
+  for (const [patch, reason] of [...retired.map(({ id }) => [{ layoutId: id }, '不是公众号稿']), [{ layoutId: seed.other }, '不属于当前文章'],
     [{ articleVersionId: 'wrong-version' }, '正文版本不符'], [{ layoutId: 'missing' }, '已删除']]) {
     await go({ ...route, ...patch })
     await page.locator('#publish-preflight').getByRole('alert').filter({ hasText: reason }).waitFor()
@@ -186,7 +218,7 @@ try {
   assert.equal(await page.locator('#publish-preflight').getByRole('button', { name: '推送草稿箱', disabled: false }).count(), 0)
   assert.equal(requests.length, 1)
   assert.deepEqual(errors, [])
-  console.log('Publish handoff passed: UI, tabs, history, reload, legacy URL, exact mock payload, stale, deleted, platform and version guards', route)
+  console.log('Publish handoff passed: WeChat-only UI, retired links, history, reload, legacy URL, exact mock payload, stale, deleted, platform and version guards', route)
 } catch (error) {
   if (page && !page.isClosed()) {
     await page.screenshot({ path: join(output, 'error.png'), animations: 'disabled', timeout: 5000 }).catch(() => {})

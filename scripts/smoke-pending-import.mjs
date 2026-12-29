@@ -34,7 +34,11 @@ try {
     await dialog.getByRole('button', { name: '关闭本页补件', exact: true }).waitFor()
     await dialog.getByRole('button', { name: '文章', exact: true }).click()
     const searchBox = page.getByRole('textbox', { name: '文章：筛选选项' })
-    const searchStyle = await searchBox.evaluate(el => {
+    // 与普通输入框比较静止态，避免读取焦点过渡中的描边。
+    await searchBox.blur()
+    const searchStyle = await searchBox.evaluate(async el => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      await Promise.allSettled(el.getAnimations().map(animation => animation.finished))
       const { borderColor, borderRadius } = getComputedStyle(el)
       return { borderColor, borderRadius }
     })
@@ -164,6 +168,7 @@ try {
   await layoutPicker.getByRole('button', { name: '文章', exact: true }).click()
   await page.getByRole('textbox', { name: '文章：筛选选项' }).fill('更新后的历史版式样稿')
   await page.getByRole('option', { name: /更新后的历史版式样稿/ }).click()
+  await page.locator('.layout-version-item').first().click()
   await page.getByRole('button', { name: '沿用此版式重新排版' }).click()
   await page.getByText(/历史版式样稿 → 更新后的历史版式样稿/).waitFor()
   const layouts = await page.evaluate(id => window.moliu.layouts.list(id), reflow.id)
@@ -181,14 +186,15 @@ try {
     return !(await api.articles.listSummaries({ limit: 100 })).items.some(article => article.id === id)
   }, reflow.id)
   assert.equal(isOutsideRecent, true)
+  // 重新加载文章列表，验证排版工作台也能检索最近 100 篇以外的稿件。
   await page.locator('.sidebar').getByRole('button', { name: '发布管理', exact: true }).click()
-  await page.getByRole('button', { name: '小红书', exact: true }).click()
-  const source = page.getByRole('region', { name: '使用文章生成或选图' })
-  await source.getByRole('button', { name: '文章', exact: true }).click()
+  await page.locator('.publishing-page').waitFor()
+  await page.locator('.sidebar').getByRole('button', { name: '文章排版', exact: true }).click()
+  await layoutPicker.getByRole('button', { name: '文章', exact: true }).click()
   await page.getByRole('textbox', { name: '文章：筛选选项' }).fill('更新后的历史版式样稿')
   await page.getByRole('option', { name: /更新后的历史版式样稿/ }).click()
-  await source.getByRole('button', { name: '使用文章配图' }).waitFor()
-  await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '使用文章配图' && !button.disabled))
+  await page.getByRole('button', { name: /第 1 份 · 更新后的历史版式样稿/ }).click()
+  await page.frameLocator('iframe[title="公众号排版预览"]').getByText(/新正文/).first().waitFor()
   const target = join(directory, 'desktop-diagnostic-report.json')
   await app.evaluate(({ dialog }, filePath) => {
     dialog.showSaveDialog = async () => ({ canceled: false, filePath })

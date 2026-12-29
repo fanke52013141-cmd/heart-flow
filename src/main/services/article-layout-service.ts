@@ -24,7 +24,6 @@ import { buildLayoutThemeCss, DEFAULT_LAYOUT_THEME_ID, listLayoutThemes } from '
 import { validateWechatLayout } from './layout-validator.js'
 import { decorateDivider, injectSectionNumbers, injectToc, installLayoutComponents, stripCustomTags } from './layout-components.js'
 import { parseLayoutStructure, snapshotLayoutStructure } from './layout-structure.js'
-import { renderXiaohongshuLayout } from './layout-xiaohongshu.js'
 import { annotateWideTables, markNumericCells } from './layout-table.js'
 import { decorateGooseBody } from './layout-goose.js'
 
@@ -215,8 +214,9 @@ export function renderLayoutMarkdown(
   styleConfig: LayoutStyleConfig = {},
   articleVersionId?: string
 ): LayoutPreviewResult & { structure?: LayoutStructureSnapshot } {
+  if (platform === 'xiaohongshu') throw new Error('小红书排版已停用，请选择公众号长文')
   const resolvedThemeId = themeId || DEFAULT_LAYOUT_THEME_ID
-  const goose = resolvedThemeId === 'goose-paper' && platform !== 'xiaohongshu'
+  const goose = resolvedThemeId === 'goose-paper'
   const doc = parseLayoutStructure(markdown, md, goose ? resolvedThemeId : undefined)
   const { title, plainText: plainBody } = doc
   const sourceWarnings = doc.warnings.length ? { violations: doc.warnings } : {}
@@ -225,9 +225,6 @@ export function renderLayoutMarkdown(
   // 指令有各自的 token；编号先于目录，顺序互换也不会删掉目录位置或用户原文。
   if (doc.tokens.some(token => token.type === 'layout_secnum')) bodyHtml = injectSectionNumbers(bodyHtml)
   bodyHtml = injectToc(bodyHtml, goose)
-  if (platform === 'xiaohongshu') {
-    return { ...renderXiaohongshuLayout(title, bodyHtml, plainBody, resolvedThemeId), ...sourceWarnings }
-  }
   if (platform === 'wechat') bodyHtml = stripCustomTags(decorateDivider(bodyHtml))
 
   const showTitle = platform === 'web' || styleConfig.showTitleInBody === true
@@ -269,7 +266,7 @@ export function renderLayoutMarkdown(
  * 2. 文字必须被 <span leaf=""> 包裹：这是微信正文的渲染依赖，
  *    未包裹的文字节点在部分客户端会丢失继承样式。
  *
- * 小红书 / web 平台不做这两件事——只有微信有这个约束。
+ * 通用网页无需这两项处理。
  */
 function finalizeWechatHtml(html: string, platform: LayoutPlatform): string {
   if (platform !== 'wechat') return html
@@ -331,7 +328,6 @@ export function extractArticleTitle(markdown: string): { title: string; body: st
  * 后续 renderLayoutMarkdown 会再次提取标题，不受本函数影响。
  */
 function prepareLayoutMarkdown(article: { rawMarkdown: string; currentVersionId: string }, platform: LayoutPlatform, plan?: LayoutPlan): string {
-  if (platform === 'xiaohongshu' && plan) throw new Error('小红书不使用排版方案，请移除方案后重新生成')
   const annotations = plan?.annotations
   if (annotations?.items.length || annotations?.ignoredStartLines?.length) {
     if (platform !== 'wechat') throw new Error('逐段标注仅支持公众号排版')

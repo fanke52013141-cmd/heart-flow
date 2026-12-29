@@ -1,3 +1,4 @@
+import { allowAccountSwitch } from './hooks/useLeaveGuard'
 import type { RestoreReceipt } from './pages/DataPage'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate as useRouterNavigate, useSearchParams } from 'react-router-dom'
@@ -11,7 +12,6 @@ import type {
 import { GENERATION_DOMAIN_LABELS } from '../../shared/contracts'
 import { Layout, type RouteId } from './components/Layout'
 import { ALL_ROUTE_IDS } from '../../shared/creation-flow'
-import { resolvePublishView } from '../../shared/publish-cards'
 import { DOMAIN_ROUTE, TaskCenterDialog } from './components/WorkContext'
 import { ActiveWorkProvider, useActiveWork, useOpenWork } from './active-work'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -34,7 +34,7 @@ const FrameworksPage = lazy(() => import('./pages/FrameworksPage').then(m => ({ 
 const ArticlesPage = lazy(() => import('./pages/ArticlesPage').then(m => ({ default: m.ArticlesPage })))
 const ReviewsPage = lazy(() => import('./pages/ReviewsPage').then(m => ({ default: m.ReviewsPage })))
 const LayoutsPage = lazy(() => import('./pages/LayoutsPage').then(m => ({ default: m.LayoutsPage })))
-const PublishingPage = lazy(() => import('./pages/DeliveryWorkspace').then(m => ({ default: m.DeliveryWorkspace })))
+const PublishingPage = lazy(() => import('./pages/PublishingPage').then(m => ({ default: m.PublishingPage })))
 const PromptsPage = lazy(() => import('./pages/PromptsPage').then(m => ({ default: m.PromptsPage })))
 
 const initialBootstrap: AppBootstrap = {
@@ -74,7 +74,18 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
     routerNavigate(`/${next}${search}`, options)
   }, [routerNavigate])
   const [searchParams] = useSearchParams()
-  const publishView = resolvePublishView(searchParams.get('platform'))
+  // 旧图文链接未指定公众号排版稿时，要求用户选稿，避免自动创建或切到其他文章。
+  const legacyDelivery = route === 'publishing' && (searchParams.has('cardIntent') ||
+    (searchParams.has('platform') && searchParams.get('platform') !== 'wechat'))
+  const requireLayoutChoice = searchParams.get('chooseLayout') === '1' || (legacyDelivery && !searchParams.has('layoutId'))
+  useEffect(() => {
+    if ((route !== 'publishing' && route !== 'layouts') || (!searchParams.has('platform') && !searchParams.has('cardIntent'))) return
+    const params = new URLSearchParams(searchParams)
+    params.delete('platform')
+    params.delete('cardIntent')
+    if (requireLayoutChoice) params.set('chooseLayout', '1')
+    routerNavigate({ search: params.toString() }, { replace: true })
+  }, [route, searchParams, requireLayoutChoice, routerNavigate])
   const { work } = useActiveWork()
   const focusArticleId = searchParams.get('articleId') ?? undefined
   const focusTopicId = searchParams.get('topicId') ?? undefined
@@ -225,6 +236,7 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
 
   const handleSwitchAccount = useCallback(async (id: string): Promise<void> => {
     try {
+      if (id === currentAccount?.id || !await allowAccountSwitch()) return
       await window.moliu.accounts.setCurrent(id)
       await refresh()
       const target = data.accounts.find((account) => account.id === id)
@@ -232,7 +244,7 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
     } catch (error) {
       showToast({ type: 'error', message: `切换账号失败：${errorMessage(error)}` })
     }
-  }, [refresh, showToast, data.accounts])
+  }, [refresh, showToast, data.accounts, currentAccount?.id])
 
   if (loading) {
     return (
@@ -290,7 +302,7 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
           )}
           {route === 'data' && <DataPage showToast={showToast} restored={restored} onRestored={onRestored} />}
           {route === 'providers' && (
-            <ProvidersPage
+            <ProvidersPage key={currentAccount?.id}
               providers={data.providers as ProviderSummary[]}
               onRefresh={refresh}
               onNavigate={destination => navigate(destination, destination === 'articles' && searchParams.get('resumeComposer') === '1'
@@ -354,18 +366,13 @@ function AppShell({ restored, onRestored }: { restored?: RestoreReceipt; onResto
             />
           )}
           {route === 'reviews' && <ReviewsPage compareCandidateId={searchParams.get('compareCandidateId') ?? undefined} providers={data.providers} onNavigate={navigate} focusArticleId={focusArticleId} showToast={showToast} />}
-          {route === 'layouts' && <LayoutsPage onNavigate={navigate} focusArticleId={focusArticleId} showToast={showToast}
-            initialPlatform={searchParams.get('platform') === 'web' ? 'web' : 'wechat'} />}
-          {route === 'publishing' && <PublishingPage view={publishView} onNavigate={navigate} focusArticleId={focusArticleId}
-            focusCardBuilder={searchParams.get('cardIntent') === 'article'}
-            requireLayoutChoice={searchParams.get('chooseLayout') === '1'}
+          {route === 'layouts' && <LayoutsPage onNavigate={navigate} focusArticleId={focusArticleId} showToast={showToast} />}
+          {route === 'publishing' && <PublishingPage key={currentAccount?.id} onNavigate={navigate} focusArticleId={focusArticleId}
+            requireLayoutChoice={requireLayoutChoice}
             focusLayoutId={searchParams.get('layoutId') ?? undefined} focusArticleVersionId={searchParams.get('articleVersionId') ?? undefined}
             currentAccount={currentAccount} showToast={showToast} />}
           {route === 'prompts' && <PromptsPage showToast={showToast} focusPromptKey={searchParams.get('promptKey') ?? undefined}
-            onReturnToLayouts={returnTo === 'layouts' ? () => navigate('layouts', {
-              ...(focusArticleId ? { articleId: focusArticleId } : {}),
-              platform: searchParams.get('platform') === 'web' ? 'web' : 'wechat'
-            }) : undefined} />}
+            onReturnToLayouts={returnTo === 'layouts' ? () => navigate('layouts', focusArticleId ? { articleId: focusArticleId } : undefined) : undefined} />}
         </Suspense>
         </ErrorBoundary>
       </Layout>

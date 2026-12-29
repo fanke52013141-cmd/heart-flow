@@ -19,7 +19,7 @@ export interface ActiveWork {
   savedMarkdown?: string
   currentVersionId?: string
   /** 仅用于从排版页经侧栏/快捷键交接当下预览，不在新会话复用。 */
-  publishLayout?: PublishLayoutTarget | { articleId: string; chooseLayout: '1'; platform?: 'xiaohongshu' }
+  publishLayout?: PublishLayoutTarget | { articleId: string; chooseLayout: '1' }
 }
 
 const STORAGE_KEY = 'moliu:active-work'

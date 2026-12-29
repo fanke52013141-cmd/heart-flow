@@ -132,7 +132,7 @@ try {
   await window.locator('.image-material-result').getByRole('button', { name: '已入库' }).first().waitFor()
   await capture(window, { path: resolve(artifactDir, 'material-search.png'), fullPage: false, animations: 'disabled' })
 
-  await window.getByRole('button', { name: '导入文字 / 研究报告' }).click()
+  await window.getByRole('button', { name: '添加文字摘录' }).click()
   const dialog = window.locator('.manual-material-dialog')
   await dialog.getByRole('button', { name: '加入素材库' }).click()
   await dialog.getByText('请填写标题').waitFor()
@@ -203,7 +203,7 @@ try {
   if (await window.getByRole('button', { name: '关闭新建草稿', exact: true }).isVisible()) await window.getByRole('button', { name: '关闭新建草稿', exact: true }).click()
   await window.getByRole('button', { name: '素材库', exact: true }).click()
   for (const title of ['中途补的素材甲', '中途补的素材乙']) {
-    await window.getByRole('button', { name: '导入文字 / 研究报告' }).click()
+    await window.getByRole('button', { name: '添加文字摘录' }).click()
     const dialog = window.locator('.manual-material-dialog')
     await dialog.getByLabel('标题').fill(title)
     await dialog.getByLabel('摘要 / 摘录').fill(`${title}：用于验证跨页保留勾选。`)

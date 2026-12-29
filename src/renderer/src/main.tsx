@@ -1,6 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { HashRouter } from 'react-router-dom'
+import { createHashRouter, RouterProvider } from 'react-router-dom'
 import { ensureMockBridge } from './mock-bridge'
 import { App } from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -29,12 +29,10 @@ import './styles/workspace.css'
 // Inject demo bridge when not running inside Electron (browser preview only)
 ensureMockBridge()
 
+const router = createHashRouter([{ path: '*', element: <ErrorBoundary><App /></ErrorBoundary> }])
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <HashRouter>
-      <ErrorBoundary>
-        <App />
-      </ErrorBoundary>
-    </HashRouter>
+    <RouterProvider router={router} />
   </StrictMode>
 )

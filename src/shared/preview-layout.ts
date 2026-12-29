@@ -1,4 +1,4 @@
-import type { AccountLayoutTemplate, Article, ArticleLayout, CreateArticleLayoutInput, LayoutPlan } from './contracts.js'
+import type { AccountLayoutTemplate, Article, ArticleLayout, CreateWechatLayoutInput, LayoutPlan } from './contracts.js'
 import { styleForReflow } from './layout-config.js'
 
 type Source = Pick<Article, 'id' | 'currentVersionId'>
@@ -13,7 +13,7 @@ export function snapshotPresentation(layout: ArticleLayout): Presentation {
   }
 }
 
-export function previewRequest(source: Source, style?: Presentation, plan?: LayoutPlan): CreateArticleLayoutInput {
+export function previewRequest(source: Source, style?: Presentation, plan?: LayoutPlan): CreateWechatLayoutInput {
   if (plan?.annotations && plan.annotations.articleVersionId !== source.currentVersionId) {
     throw new Error('段落建议来自旧版本，请重新生成')
   }

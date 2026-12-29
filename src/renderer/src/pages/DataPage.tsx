@@ -8,6 +8,15 @@ import type { ToastState } from '../components/Toast'
 import { flushAllWorkDrafts, resetWorkDraftStore } from '../lib/work-drafts'
 import { errorMessage } from '../lib'
 
+function backupProblem(error: unknown): string {
+  const detail = errorMessage(error)
+  if (/EACCES|EPERM/.test(detail)) return '无法访问备份目录，请检查读写权限或选择其他备份。'
+  if (/缺少图片|ENOENT.*[\\/]images[\\/]/i.test(detail)) return '备份缺少图片，请重新复制完整备份或选择其他备份。'
+  if (/ENOENT/.test(detail)) return '备份文件不完整，请重新复制整个备份目录。'
+  if (/校验失败|校验不一致/.test(detail)) return '备份校验未通过，请确认文件完整、版本兼容或选择其他备份。'
+  return detail
+}
+
 const BACKUP_SCOPE = '包含作品及本地暂存正文，不含未保存的选题、框架或改稿要求。'
 const RESTORE_WARNING = '当前数据将被替换，恢复前自动保留副本。如果备份缺少当前交付记录或核对结果，恢复会停止。恢复会清空选题关键词、手填框架和改稿要求等临时输入，请先复制留存。'
 
@@ -30,7 +39,7 @@ export function DataPage({ showToast, restored, onRestored }: {
   const [restoring, setRestoring] = useState(false)
   const [reloadFailed, setReloadFailed] = useState(false)
   const needsRestart = Boolean(restored && (restored.warning || reloadFailed))
-  const [inspection, setInspection] = useState<{ bundle: string; message: string } | null>(null)
+  const [inspection, setInspection] = useState<{ bundle: string; message: string; detail?: string } | null>(null)
   const { confirm, ConfirmPortal } = useConfirm()
   const load = async (): Promise<void> => {
     const [directory, backups] = await Promise.all([
@@ -42,13 +51,13 @@ export function DataPage({ showToast, restored, onRestored }: {
   useEffect(() => {
     void load().catch(error => {
       setReloadFailed(true)
-      showToast({ type: 'error', message: errorMessage(error) })
+      showToast({ type: 'error', message: backupProblem(error) })
     })
   }, [])
   const backup = async (): Promise<void> => {
     setBusy(true)
     try { await flushAllWorkDrafts(); const result = await window.moliu.app.createBackup(); await load(); showToast({ type: 'success', message: `备份已创建：${result.path}` }) }
-    catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
+    catch (error) { showToast({ type: 'error', message: backupProblem(error) }) }
     finally { setBusy(false) }
   }
   const runRestore = async (bundleDir: string): Promise<void> => {
@@ -100,14 +109,14 @@ export function DataPage({ showToast, restored, onRestored }: {
         return
       } else { await flushAllWorkDrafts(); const result = await window.moliu.app.exportPortableBackup(); if (result.path) showToast({ type: 'success', message: `可携带备份已导出：${result.path}（不含密钥）` }) }
       await load()
-    } catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
+    } catch (error) { showToast({ type: 'error', message: backupProblem(error) }) }
     finally { setBusy(false) }
   }
   const restore = async (bundleDir: string): Promise<void> => {
     if (!(await confirm({ title: '恢复这份备份？', message: RESTORE_WARNING, danger: true, confirmLabel: '恢复备份' }))) return
     setBusy(true)
     try { await runRestore(bundleDir) }
-    catch (error) { showToast({ type: 'error', message: errorMessage(error) }) }
+    catch (error) { showToast({ type: 'error', message: backupProblem(error) }) }
     finally { setBusy(false) }
   }
   const inspect = async (bundleDir: string): Promise<void> => {
@@ -115,7 +124,7 @@ export function DataPage({ showToast, restored, onRestored }: {
     try {
       const result = await window.moliu.app.inspectBackup({ bundleDir })
       setInspection({ bundle: bundleDir, message: `数据库与清单中的 ${result.images} 张图片校验通过；记录 ${result.articles ?? '未知'} 篇文章，${result.credentialsIncluded ? '包含本机加密凭证' : '不含密钥'}。未执行恢复演练。` })
-    } catch (error) { setInspection({ bundle: bundleDir, message: `检查未通过：${errorMessage(error)}。未修改当前数据。` }) }
+    } catch (error) { setInspection({ bundle: bundleDir, message: `检查未通过：${backupProblem(error)} 未修改当前数据。`, detail: errorMessage(error) }) }
     finally { setBusy(false) }
   }
   return <div className="page data-page">
@@ -127,7 +136,7 @@ export function DataPage({ showToast, restored, onRestored }: {
         {restored && (needsRestart
           ? <p className="inline-alert" role="alert">备份已经写入，但重新读取工作区失败。请关闭应用后重新打开，不要重复恢复。{restored.warning}</p>
           : <p className="micro-copy" role="status">上次恢复：{new Date(restored.at).toLocaleString('zh-CN', { hour12: false })} · {restored.articles} 篇文章（含 {restored.drafts} 篇本地暂存） · {restored.images} 张图片</p>)}
-        {bundles.length ? <div className="data-backup-list">{bundles.map(bundle => <article key={bundle} className="data-backup-row"><span className="data-file-icon"><DatabaseBackup size={20} /></span><div><strong>{bundle.split(/[\\/]/).pop()}</strong><small>本地备份{inspection?.bundle === bundle && <span role="status"> · {inspection.message}</span>}</small></div><button className="button ghost compact" disabled={busy} onClick={() => void inspect(bundle)}>检查</button><button className="button secondary compact" disabled={busy || needsRestart} onClick={() => void restore(bundle)}><RotateCcw size={16} />恢复</button></article>)}</div> : <p className="data-empty">暂无本地备份</p>}
+        {bundles.length ? <div className="data-backup-list">{bundles.map(bundle => <article key={bundle} className="data-backup-row"><span className="data-file-icon"><DatabaseBackup size={20} /></span><div><strong>{bundle.split(/[\\/]/).pop()}</strong><small>本地备份{inspection?.bundle === bundle && <span role="status"> · {inspection.message}</span>}</small>{inspection?.bundle === bundle && inspection.detail && <details className="micro-copy"><summary>查看错误详情</summary><p style={{ overflowWrap: 'anywhere' }}>{inspection.detail}</p></details>}</div><button className="button ghost compact" disabled={busy} onClick={() => void inspect(bundle)}>检查</button><button className="button secondary compact" disabled={busy || needsRestart} onClick={() => void restore(bundle)}><RotateCcw size={16} />恢复</button></article>)}</div> : <p className="data-empty">暂无本地备份</p>}
       </section>
       <aside className="data-sidebar">
         <DiagnosticsPanel />

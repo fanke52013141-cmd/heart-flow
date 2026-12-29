@@ -124,7 +124,7 @@ describe('结构骨架 v1：正文、主题、平台互相独立', () => {
     }
   })
 
-  it.each(['wechat', 'web', 'xiaohongshu'] as const)('%s：纯文不双写标题或泄漏编排语法，保留正文和真实图片', platform => {
+  it.each(['wechat', 'web'] as const)('%s：纯文不双写标题或泄漏编排语法，保留正文和真实图片', platform => {
     const rendered = renderLayoutMarkdown('# 笔记标题\n\n::: key 首行\n次行\n:::\n\n![插图](moliu-asset://assets/a.png)', platform)
     const $ = load(rendered.html)
     expect($('body').text().match(/笔记标题/g)?.length ?? 0).toBe(platform === 'wechat' ? 0 : 1)

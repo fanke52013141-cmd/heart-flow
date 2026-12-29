@@ -36,6 +36,8 @@ try {
   if (!(await importButton.isDisabled())) throw new Error('空内容不应导入')
   await dialog.locator('textarea[name="importMarkdown"]').fill('# 取消导入\n\n不应保存。')
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
+  await page.getByRole('button', { name: '放弃并继续', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
   if ((await page.evaluate(() => window.moliu.articles.listSummaries({ limit: 30 }))).items.length) throw new Error('取消导入后文章被保存')
   await openImport()
   await dialog.locator('textarea[name="importMarkdown"]').fill('# 文章导入验收\n\n粘贴正文内容。')
@@ -89,6 +91,7 @@ try {
   await fileDialog.getByRole('button', { name: '取消' }).click()
   console.log('Article import smoke passed: empty input, cancellation, persisted Markdown, conflict guard and JSON recovery')
 } finally {
+  await app.evaluate(({ dialog }) => { dialog.showMessageBoxSync = () => 1 }).catch(() => {})
   await app.close()
   if (!root.startsWith(`${resolve(tmpdir())}${sep}moliu-article-import-`)) throw new Error('Refusing to clean an unexpected smoke-test directory')
   await rm(root, { recursive: true, force: true })

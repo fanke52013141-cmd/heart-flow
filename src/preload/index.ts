@@ -12,7 +12,6 @@ import type {
   GenerateTopicsInput,
   RetryTopicInput,
   RetryFrameworkInput,
-  GenerateLayoutPlanInput,
   MoliuApi,
   MaterialSearchInput,
   ProviderDraftTestInput,
@@ -44,6 +43,7 @@ const api: MoliuApi = {
     readDiagnostics: operation => ipcRenderer.invoke('diagnostics:read', operation),
     exportDiagnostics: operation => ipcRenderer.invoke('diagnostics:export', operation),
     reportRendererError: () => ipcRenderer.invoke('diagnostics:renderer-error'),
+    setUnsaved: dirty => ipcRenderer.send('app:unsaved', dirty),
     bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
     getDataPath: () => ipcRenderer.invoke('app:data-path'),
     openExternal: (url: string) => ipcRenderer.invoke('app:open-external', url),
@@ -302,7 +302,7 @@ const api: MoliuApi = {
       ipcRenderer.invoke('layouts:renderPreview', input),
     previewSample: (input) => ipcRenderer.invoke('layouts:preview-sample', input),
     previewArticle: (input) => ipcRenderer.invoke('layouts:preview-article', input),
-    generatePlan: (input: GenerateLayoutPlanInput) => ipcRenderer.invoke('layouts:plan', input),
+    generatePlan: (input) => ipcRenderer.invoke('layouts:plan', input),
     listCollections: (articleId) => ipcRenderer.invoke('layouts:collections:list', articleId),
     saveCollection: (input) => ipcRenderer.invoke('layouts:collections:save', input),
     assignCollection: (articleId, collectionId) => ipcRenderer.invoke('layouts:collections:assign', articleId, collectionId),
@@ -319,18 +319,6 @@ const api: MoliuApi = {
     renderCheck: (layoutId: string) => ipcRenderer.invoke('layouts:render-check', layoutId),
     checkWechatOutput: (layoutId) => ipcRenderer.invoke('layouts:check-wechat-output', layoutId),
     remove: (id: string) => ipcRenderer.invoke('layouts:remove', id)
-  },
-  publishCards: {
-    list: () => ipcRenderer.invoke('publish-cards:list'),
-    save: group => ipcRenderer.invoke('publish-cards:save', group),
-    previewImport: content => ipcRenderer.invoke('publish-cards:preview-import', content),
-    importPackage: () => ipcRenderer.invoke('publish-cards:import-package'),
-    exportEditable: group => ipcRenderer.invoke('publish-cards:export-editable', group),
-    generate: input => ipcRenderer.invoke('publish-cards:generate', input),
-    paginateArticle: (articleId, versionId) => ipcRenderer.invoke('publish-cards:paginate-article', articleId, versionId),
-    fromArticleImages: (articleId, versionId) => ipcRenderer.invoke('publish-cards:from-article-images', articleId, versionId),
-    deliver: input => ipcRenderer.invoke('publish-cards:deliver', input),
-    resolve: input => ipcRenderer.invoke('publish-cards:resolve', input)
   },
   publishing: {
     getWechatChannel: () => ipcRenderer.invoke('publishing:wechat:get'),

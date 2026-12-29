@@ -1,3 +1,4 @@
+import { useLimitedText } from '../hooks/useLimitedText'
 import { PageHeader } from '../components/PageHeader'
 import { MaterialDocument } from '../components/MaterialDocument'
 import { MaterialDetails, MaterialThumbnail, watermarkLabel } from '../components/MaterialDetails'
@@ -281,7 +282,7 @@ export function MaterialsPage({
         }
         secondaryActions={<>
           <button className="button secondary" onClick={() => setUrlOpen(true)}><Link2 size={16} />抓取网页正文</button>
-          <button className="button primary" onClick={() => setManualOpen(true)}><Upload size={16} />导入文字 / 研究报告</button>
+          <button className="button primary" onClick={() => setManualOpen(true)}><Upload size={16} />添加文字摘录</button>
         </>}
       />
 
@@ -539,6 +540,7 @@ function ManualMaterialDialog({ topics, initial, onClose, onSaved, showToast }: 
 }): React.JSX.Element {
   const [title, setTitle] = useState(initial?.title ?? '')
   const [summary, setSummary] = useState(initial?.summary ?? '')
+  const excerpt = useLimitedText(summary, text => { setSummary(text); clearError('summary') }, 3000)
   const [sourceUrl, setSourceUrl] = useState(initial?.sourceUrl ?? '')
   const [sourceNote, setSourceNote] = useState(initial?.sourceNote ?? '')
   const [relatedTopicId, setRelatedTopicId] = useState(initial?.relatedTopicId ?? '')
@@ -550,7 +552,7 @@ function ManualMaterialDialog({ topics, initial, onClose, onSaved, showToast }: 
       { title, summary, sourceUrl },
       {
         title: (value) => value.trim() ? null : '请填写标题',
-        summary: (value) => value.trim() ? null : '请填写摘要或摘录',
+        summary: (value) => value.length > 3000 ? '摘录最多 3,000 个字符，请分段添加' : value.trim() ? null : '请填写摘要或摘录',
         sourceUrl: (value) => !value || isSafeUrl(value) ? null : '请填写有效的 http(s) URL'
       }
     )) return
@@ -563,5 +565,5 @@ function ManualMaterialDialog({ topics, initial, onClose, onSaved, showToast }: 
       showToast({ type: 'success', message: initial ? '文字素材已更新' : '文字素材已加入可复用集合' })
     } catch (error) { showToast({ type: 'error', message: errorMessage(error) }) } finally { setSaving(false) }
   }
-  return <ModalBase open onClose={() => { if (!saving) onClose() }} titleId="manual-material-title" scrollBody className="manual-material-dialog"><header><div><h2 id="manual-material-title">{initial ? '编辑文字素材' : '添加文字素材'}</h2></div><button className="icon-button" disabled={saving} onClick={onClose} aria-label="关闭"><X size={20} /></button></header><div className="manual-material-fields"><label className={`field ${errorOf('title') ? 'has-error' : ''}`}><span>标题</span><input name="title" autoComplete="off" ref={setErrorRef('title')} value={title} maxLength={500} onChange={(event) => { setTitle(event.target.value); clearError('title') }} placeholder="例如：专家访谈摘录…" /><FieldError message={errorOf('title')} /></label><label className={`field ${errorOf('summary') ? 'has-error' : ''}`}><span>摘要 / 摘录</span><textarea name="summary" autoComplete="off" ref={setErrorRef('summary')} value={summary} maxLength={3_000} onChange={(event) => { setSummary(event.target.value); clearError('summary') }} rows={5} placeholder="粘贴相关笔记、观点、事实或访谈摘录…" /><small>{summary.length}/3000</small><FieldError message={errorOf('summary')} /></label><label className={`field ${errorOf('sourceUrl') ? 'has-error' : ''}`}><span>来源链接（可选）</span><input type="url" inputMode="url" name="sourceUrl" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" ref={setErrorRef('sourceUrl')} value={sourceUrl} onChange={(event) => { setSourceUrl(event.target.value); clearError('sourceUrl') }} placeholder="https://…" /><FieldError message={errorOf('sourceUrl')} /></label><label className="field"><span>来源说明（可选）</span><input name="sourceNote" autoComplete="off" value={sourceNote} maxLength={500} onChange={(event) => setSourceNote(event.target.value)} placeholder="例如：个人访谈整理…" /></label><label className="field"><span>关联选题（可选）</span><Select value={relatedTopicId} onChange={setRelatedTopicId} placeholder="不关联选题" ariaLabel="关联选题（可选）" options={[{ value: '', label: '不关联选题' }, ...topics.map((topic) => ({ value: topic.id, label: topic.fields['选题主题'] || topic.seedKeyword }))]} /></label></div><footer><span /><button className="button secondary" disabled={saving} onClick={onClose}>取消</button><button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <Upload size={16} />}{initial ? '保存修改' : '加入素材库'}</button></footer></ModalBase>
+  return <ModalBase open onClose={() => { if (!saving) onClose() }} titleId="manual-material-title" scrollBody className="manual-material-dialog"><header><div><h2 id="manual-material-title">{initial ? '编辑文字素材' : '添加文字摘录'}</h2></div><button className="icon-button" disabled={saving} onClick={onClose} aria-label="关闭"><X size={20} /></button></header><div className="manual-material-fields"><label className={`field ${errorOf('title') ? 'has-error' : ''}`}><span>标题</span><input name="title" autoComplete="off" ref={setErrorRef('title')} value={title} maxLength={500} onChange={(event) => { setTitle(event.target.value); clearError('title') }} placeholder="例如：专家访谈摘录…" /><FieldError message={errorOf('title')} /></label><label className={`field ${errorOf('summary') ? 'has-error' : ''}`}><span>摘要 / 摘录</span><textarea name="summary" autoComplete="off" ref={setErrorRef('summary')} {...excerpt.props} rows={5} placeholder="粘贴相关笔记、观点、事实或访谈摘录…" /><small>{summary.length}/3000 · 较长资料请分段添加</small>{excerpt.warning && <span role="alert" className="inline-alert">{excerpt.warning}</span>}<FieldError message={errorOf('summary')} /></label><label className={`field ${errorOf('sourceUrl') ? 'has-error' : ''}`}><span>来源链接（可选）</span><input type="url" inputMode="url" name="sourceUrl" autoComplete="off" spellCheck={false} autoCapitalize="off" autoCorrect="off" ref={setErrorRef('sourceUrl')} value={sourceUrl} onChange={(event) => { setSourceUrl(event.target.value); clearError('sourceUrl') }} placeholder="https://…" /><FieldError message={errorOf('sourceUrl')} /></label><label className="field"><span>来源说明（可选）</span><input name="sourceNote" autoComplete="off" value={sourceNote} maxLength={500} onChange={(event) => setSourceNote(event.target.value)} placeholder="例如：个人访谈整理…" /></label><label className="field"><span>关联选题（可选）</span><Select value={relatedTopicId} onChange={setRelatedTopicId} placeholder="不关联选题" ariaLabel="关联选题（可选）" options={[{ value: '', label: '不关联选题' }, ...topics.map((topic) => ({ value: topic.id, label: topic.fields['选题主题'] || topic.seedKeyword }))]} /></label></div><footer><span /><button className="button secondary" disabled={saving} onClick={onClose}>取消</button><button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? <LoaderCircle size={16} className="spin" /> : <Upload size={16} />}{initial ? '保存修改' : '加入素材库'}</button></footer></ModalBase>
 }

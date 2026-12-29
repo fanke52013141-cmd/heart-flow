@@ -1,5 +1,4 @@
 import { join } from 'node:path'
-import { z } from 'zod'
 import { AppDatabase } from './database.js'
 import { ModelGateway } from './gateway/model-gateway.js'
 import { PromptRegistry } from './gateway/prompt-registry.js'
@@ -30,8 +29,6 @@ import { VisualAssetService } from './services/visual-asset-service.js'
 import { WechatPublishService } from './services/wechat-publish-service.js'
 import { WeiboLoginService } from './services/weibo-login-service.js'
 import { WorkspaceService } from './services/workspace-service.js'
-import { PublishCardStore } from './services/publish-card-store.js'
-import { PublishCardGenerationService } from './services/publish-card-generation.js'
 
 export interface AppContainerOptions {
   /** 用户数据目录：数据库、图片、备份与日志都放在这里 */
@@ -58,8 +55,6 @@ export interface AppServices {
   visualAssets: VisualAssetService
   fileMaterials: FileMaterialService
   workspace: WorkspaceService
-  publishCardStore: PublishCardStore
-  publishCardGeneration: PublishCardGenerationService
   articleLayoutService: ArticleLayoutService
   layoutPlanService: LayoutPlanService
   wechatPublishService: WechatPublishService
@@ -123,11 +118,6 @@ export function createAppContainer(options: AppContainerOptions): AppContainer {
       visualAssets,
       fileMaterials: new FileMaterialService(database),
       workspace: new WorkspaceService(database, dataPath),
-      publishCardStore: new PublishCardStore(join(dataPath, 'publish-cards'), {
-        load: () => database.settings.get('publish-card-groups', z.string().nullable(), null),
-        save: content => database.settings.set('publish-card-groups', content)
-      }),
-      publishCardGeneration: new PublishCardGenerationService(gateway),
       articleLayoutService: new ArticleLayoutService(database),
       layoutPlanService: new LayoutPlanService(database, gateway, prompts),
       wechatPublishService,
